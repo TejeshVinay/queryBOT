@@ -1,0 +1,1 @@
+"""QueryBOT backend application package."""
