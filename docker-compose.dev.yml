@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: querybot-postgres
+    environment:
+      POSTGRES_USER: querybot
+      POSTGRES_PASSWORD: querybot_dev_password
+      POSTGRES_DB: querybot
+    ports:
+      - "5432:5432"
+    volumes:
+      - querybot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U querybot -d querybot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  querybot_pgdata:

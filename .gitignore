@@ -1,0 +1,37 @@
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage*
+coverage.xml
+
+# --- Node / frontend ---
+node_modules/
+dist/
+.vite/
+playwright-report/
+test-results/
+
+# --- Local config and secrets ---
+.env
+.env.*
+!.env.example
+backend/config/sources.yaml
+
+# --- Runtime data (never commit data or imports) ---
+data/
+*.duckdb
+*.duckdb.wal
+pgdata/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,113 @@
+# QueryBOT
+
+A model-independent conversational analyst for structured data. Users connect an authorized
+Oracle schema or import CSV/XLSX, then work in a chat session where the agent discovers the
+catalog, writes safe SQL, verifies its claims and returns inspectable, downloadable results.
+
+The authoritative specification is [`QueryBOT_Master_Implementation_Plan.md`](QueryBOT_Master_Implementation_Plan.md).
+Work is executed from the numbered task files in the repository root (`task01.md`, `task02.md`, …).
+Each task file carries its own tracker; a step is only marked done when its verification passes.
+
+## Repository layout
+
+```
+backend/            FastAPI application, Alembic migrations, pytest suite
+frontend/           React + TypeScript + Vite shell
+fixtures/           Deterministic, independently verified test data
+research/           Phase 00 reuse register (no copied code)
+docs/adr/           Architecture decision records
+tools/oracle_probe/ Standalone Oracle feasibility probe (no writes)
+scripts/            Local CI
+docker-compose.dev.yml
+```
+
+## Prerequisites
+
+- Python 3.12 (managed with [uv](https://docs.astral.sh/uv/))
+- Node 22+ and npm
+- PostgreSQL 16 — **either** Docker (`docker-compose.dev.yml`) **or** the embedded
+  `pgserver` wheel used by the test suite (no admin rights required)
+- Oracle client is **not** required for development; live Oracle work is gated behind
+  explicit credentials
+
+## Quick start
+
+```powershell
+# 1. Configuration
+Copy-Item .env.example .env
+
+# 2a. PostgreSQL via Docker
+docker compose -f docker-compose.dev.yml up -d
+
+# 2b. ...or embedded PostgreSQL 16.2 (no Docker, no admin)
+cd backend
+uv run python scripts/dev_pg.py --print-url
+
+# 3. Backend
+uv sync --locked
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --port 8000
+
+# 4. Frontend (separate shell)
+cd frontend
+npm ci
+npm run dev
+```
+
+Health checks: `GET /api/healthz` (liveness, no database) and `GET /api/readyz`
+(database + worker isolation).
+
+## Tests
+
+```powershell
+# Backend — starts an embedded PostgreSQL 16.2 automatically
+cd backend
+uv run pytest -q
+
+# Frontend
+cd frontend
+npm ci
+npm run build
+npx vitest run
+
+# Everything
+./scripts/ci.ps1
+```
+
+Database tests use `QB_TEST_DATABASE_URL` when set. Otherwise the suite starts a
+session-scoped embedded server (`pgserver`, PostgreSQL 16.2) and creates disposable
+databases per test. Tests that need a capability the host cannot provide (POSIX process
+isolation on Windows, live Oracle) are reported as `SKIPPED` or `BLOCKED` — never as passed.
+
+## Fixtures
+
+`fixtures/alerts/` contains the synthetic alert dataset used by the acceptance cases
+(E01–E27). It is generated deterministically and verified by an independent script:
+
+```powershell
+cd fixtures/alerts
+uv run python generate.py
+uv run python verify.py
+```
+
+The CSV, the XLSX (with a related `alert_events` sheet) and the Oracle setup SQL all derive
+from one table of fixed rows. Expected values are computed independently of application code.
+
+## Environment notes
+
+- The development host is Windows. DuckDB work isolation (`setrlimit`, process-group kill
+  semantics) is POSIX-only; the application refuses to start in `staging`/`prod` without it
+  and reports `worker_isolated=false` in `/api/readyz` locally.
+- Node 24 is used on the current development host; the plan targets Node 22. Both build the
+  Vite app; CI should pin Node 22.
+- Docker is optional on hosts where it is unavailable; `pgserver` provides the same
+  PostgreSQL 16 major version for tests.
+
+## Task roadmap
+
+| File | Master-plan phase | Status |
+|---|---|---|
+| `task01.md` | Phase 00 + 01 — feasibility artefacts, foundation, identity | In progress |
+| `task02.md` | Phase 02 — connectors and isolation | Planned |
+| `task03.md` | Phase 03 — catalog and ingestion | Planned |
+| `task04.md`+ | Phases 04+ | Not yet written |

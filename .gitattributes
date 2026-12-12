@@ -1,0 +1,12 @@
+# Normalise line endings; the repository lives on a Windows/OneDrive path.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.xlsx binary
+*.duckdb binary
+*.sqlite binary
+
+# Windows scripts keep CRLF so PowerShell/cmd are happy.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
