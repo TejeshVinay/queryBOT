@@ -13,11 +13,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.auth import build_verifier
 from app.contracts.errors import AppError, ErrorCode, error_response
 from app.routes import health_router, me_router
 from app.settings import Settings, get_settings
 from app.telemetry import RequestIdMiddleware, configure_logging
-from app.auth import build_verifier
 
 API_PREFIX = "/api"
 
@@ -68,10 +68,14 @@ async def _http_exception_handler(request: Request, exc: Exception) -> JSONRespo
 
 
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    route = request.scope.get("route")
+    path_template = getattr(route, "path", None) or "<unmatched>"
     _LOGGER.error(
         "unhandled_error",
         exc_info=exc,
-        extra={"fields": {"path": request.url.path, "error_type": type(exc).__name__}},
+        extra={
+            "fields": {"path_template": path_template, "error_type": type(exc).__name__}
+        },
     )
     return error_response(request, ErrorCode.INTERNAL, "internal error")
 

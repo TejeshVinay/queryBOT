@@ -71,8 +71,28 @@ def test_oidc_required_outside_local():
 
 
 def test_production_config_accepted_when_complete():
-    settings = make(env="prod", fixture_auth_enabled=False, allow_unisolated_worker=False, **OIDC)
+    settings = make(
+        env="prod",
+        fixture_auth_enabled=False,
+        allow_unisolated_worker=False,
+        database_url="postgresql+psycopg://querybot:prod_pw@db.internal/querybot",
+        **OIDC,
+    )
     assert settings.is_local is False
+
+
+def test_production_rejects_dev_database_url():
+    with pytest.raises(ValidationError) as excinfo:
+        make(env="prod", fixture_auth_enabled=False, **OIDC)
+    assert "database_url" in str(excinfo.value)
+
+
+def test_validation_error_hides_database_url_value():
+    with pytest.raises(ValidationError) as excinfo:
+        make(database_url="postgresql://qb:S3CR3T-PW@db.internal/querybot")
+    text = str(excinfo.value)
+    assert "S3CR3T" not in text
+    assert "database_url" in text
 
 
 def test_grid_limits_ordered():

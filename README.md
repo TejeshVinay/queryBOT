@@ -40,8 +40,10 @@ Copy-Item .env.example .env
 docker compose -f docker-compose.dev.yml up -d
 
 # 2b. ...or embedded PostgreSQL 16.2 (no Docker, no admin)
+#     Prints a URL such as postgresql://postgres:@127.0.0.1:PORT/postgres and keeps
+#     running until Ctrl+C. Set QB_DATABASE_URL to the printed postgresql+psycopg:// URL.
 cd backend
-uv run python scripts/dev_pg.py --print-url
+uv run python scripts/dev_pg.py
 
 # 3. Backend
 uv sync --locked
@@ -112,8 +114,9 @@ from one table of fixed rows. Expected values are computed independently of appl
 ## Environment notes
 
 - The development host is Windows. DuckDB work isolation (`setrlimit`, process-group kill
-  semantics) is POSIX-only; the application refuses to start in `staging`/`prod` without it
-  and reports `worker_isolated=false` in `/api/readyz` locally.
+  semantics) is POSIX-only. Locally `/api/readyz` reports `worker_isolated=false` and still
+  returns 200; in `staging`/`prod` readiness fails closed (503) until `task02` enforces the
+  full isolation policy at startup.
 - Node 24 is used on the current development host; the plan targets Node 22. Both build the
   Vite app; CI should pin Node 22.
 - Docker is optional on hosts where it is unavailable; `pgserver` provides the same

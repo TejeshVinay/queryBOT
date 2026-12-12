@@ -17,6 +17,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOCAL_ENVS = frozenset({"local", "test"})
 
+#: Convenience default for local/test only. Production must set ``QB_DATABASE_URL``.
+DEV_DATABASE_URL = (
+    "postgresql+psycopg://querybot:querybot_dev_password@127.0.0.1:5432/querybot"
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -25,11 +30,13 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="forbid",
         case_sensitive=False,
+        # Validation errors must never echo a DSN/password back into operator logs.
+        hide_input_in_errors=True,
     )
 
     # --- runtime ---
     env: Literal["local", "test", "staging", "prod"] = "local"
-    database_url: str = "postgresql+psycopg://querybot:querybot_dev_password@127.0.0.1:5432/querybot"
+    database_url: str = DEV_DATABASE_URL
     log_level: str = "INFO"
 
     # --- identity ---
@@ -105,6 +112,10 @@ class Settings(BaseSettings):
             for name in ("oidc_issuer", "oidc_audience", "oidc_jwks_url"):
                 if not getattr(self, name):
                     raise ValueError(f"{name} is required when env is not local or test")
+            if self.database_url == DEV_DATABASE_URL:
+                raise ValueError(
+                    "database_url must be set explicitly when env is not local or test"
+                )
         return self
 
     @model_validator(mode="after")

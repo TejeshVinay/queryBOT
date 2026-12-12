@@ -10,7 +10,8 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.contracts.enums import Role
@@ -27,30 +28,28 @@ class UserRepository:
         email: str | None = None,
         display_name: str | None = None,
     ) -> User:
-        user = session.scalar(
-            select(User).where(User.issuer == issuer, User.subject == subject)
+        """Idempotent on ``(issuer, subject)``; safe when two requests race.
+
+        A select-then-insert would turn concurrent first logins into a unique-violation
+        500. ``ON CONFLICT DO UPDATE`` keeps one row and refreshes only non-null claims.
+        """
+        statement = insert(User).values(
+            id=uuid.uuid4(),
+            issuer=issuer,
+            subject=subject,
+            email=email,
+            display_name=display_name,
         )
-        if user is None:
-            user = User(
-                id=uuid.uuid4(),
-                issuer=issuer,
-                subject=subject,
-                email=email,
-                display_name=display_name,
-            )
-            session.add(user)
-            session.flush()
-            return user
-        changed = False
-        if email and user.email != email:
-            user.email = email
-            changed = True
-        if display_name and user.display_name != display_name:
-            user.display_name = display_name
-            changed = True
-        if changed:
-            session.flush()
-        return user
+        statement = statement.on_conflict_do_update(
+            index_elements=[User.issuer, User.subject],
+            set_={
+                "email": func.coalesce(statement.excluded.email, User.email),
+                "display_name": func.coalesce(
+                    statement.excluded.display_name, User.display_name
+                ),
+            },
+        ).returning(User)
+        return session.scalars(statement).one()
 
 
 class MembershipRepository:

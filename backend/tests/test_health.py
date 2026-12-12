@@ -115,3 +115,26 @@ async def test_unhandled_error_is_sanitized():
     assert body["error"]["code"] == "INTERNAL"
     assert "secret detail" not in response.text
     assert body["error"]["request_id"] == response.headers["X-Request-Id"]
+
+
+@pytest.mark.asyncio
+async def test_readyz_fails_without_worker_isolation_outside_local(
+    settings: Settings, monkeypatch
+):
+    production = settings.model_copy(
+        update={
+            "env": "prod",
+            "fixture_auth_enabled": False,
+            "oidc_issuer": "https://issuer.example",
+            "oidc_audience": "querybot",
+            "oidc_jwks_url": "https://issuer.example/.well-known/jwks.json",
+        }
+    )
+    monkeypatch.setattr("app.routes.health.worker_isolated", lambda _settings: False)
+    async with client(create_app(production)) as http:
+        response = await http.get("/api/readyz")
+    assert response.status_code == 503
+    body = response.json()
+    assert body["status"] == "unavailable"
+    assert body["worker_isolated"] is False
+    assert body["db"] == "ok"

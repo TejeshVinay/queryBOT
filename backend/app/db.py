@@ -62,12 +62,31 @@ def get_session(request: Request) -> Iterator[Session]:
 
 @contextmanager
 def transaction(session: Session) -> Iterator[Session]:
-    """Commit on success, roll back on failure; nest safely inside an existing transaction."""
-    if session.in_transaction():
-        yield session
+    """Commit on success, roll back on failure; nest safely.
+
+    ``Session.in_transaction()`` is not a reliable nesting signal: any prior SELECT
+    autobegins a transaction, so a read-then-write service would never commit. Track our
+    own nesting depth instead — the outermost ``transaction()`` owns commit/rollback.
+    """
+    depth_key = "querybot.transaction_depth"
+    depth = int(session.info.get(depth_key, 0))
+    if depth:
+        session.info[depth_key] = depth + 1
+        try:
+            yield session
+        finally:
+            session.info[depth_key] = depth
         return
-    with session.begin():
+
+    session.info[depth_key] = 1
+    try:
         yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.info[depth_key] = 0
 
 
 def ping(engine: Engine) -> None:

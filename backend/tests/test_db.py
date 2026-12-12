@@ -2,6 +2,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.db import get_engine, transaction
 from app.main import create_app
@@ -70,8 +71,6 @@ def test_transaction_rolls_back(settings: Settings):
 
 def test_transaction_nests(settings: Settings):
     engine = get_engine(settings)
-    from sqlalchemy.orm import Session
-
     with engine.begin() as connection:
         connection.execute(text("CREATE TABLE IF NOT EXISTS tx_probe_3 (id integer PRIMARY KEY)"))
 
@@ -83,3 +82,35 @@ def test_transaction_nests(settings: Settings):
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM tx_probe_3")).scalar_one() == 2
+
+
+def test_transaction_commits_after_prior_read(settings: Settings):
+    """A SELECT autobegins a transaction; the writer after it must still commit."""
+    engine = get_engine(settings)
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE IF NOT EXISTS tx_probe_4 (id integer PRIMARY KEY)"))
+
+    with Session(bind=engine) as session:
+        session.execute(text("SELECT 1"))
+        assert session.in_transaction()
+        with transaction(session):
+            session.execute(text("INSERT INTO tx_probe_4 (id) VALUES (1)"))
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM tx_probe_4")).scalar_one() == 1
+
+
+def test_nested_transaction_after_read_commits_once(settings: Settings):
+    engine = get_engine(settings)
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE IF NOT EXISTS tx_probe_5 (id integer PRIMARY KEY)"))
+
+    with Session(bind=engine) as session:
+        session.execute(text("SELECT 1"))
+        with transaction(session):
+            session.execute(text("INSERT INTO tx_probe_5 (id) VALUES (1)"))
+            with transaction(session):
+                session.execute(text("INSERT INTO tx_probe_5 (id) VALUES (2)"))
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM tx_probe_5")).scalar_one() == 2

@@ -19,6 +19,7 @@ test-results/
 
 # --- Local agent/plan scratch state ---
 .superpowers/
+.pgdata/
 
 # --- Local config and secrets ---
 .env

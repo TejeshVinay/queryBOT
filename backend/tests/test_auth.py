@@ -16,7 +16,10 @@ from httpx import ASGITransport, AsyncClient
 
 from app.auth import AuthError, FixtureVerifier, OIDCVerifier
 from app.contracts.enums import AuthKind
+from app.db import get_engine
 from app.main import create_app
+from app.persistence.models import User
+from app.persistence.repositories import UserRepository
 from app.settings import Settings
 from tests.support import Seed, fixture_token
 
@@ -146,6 +149,28 @@ def test_fixture_verifier_rejects_malformed_tokens():
         with pytest.raises(AuthError):
             verifier.verify(token)
     assert verifier.kind is AuthKind.FIXTURE
+
+
+def test_user_upsert_survives_conflict_and_refreshes_claims(migrated_settings: Settings):
+    from sqlalchemy.orm import Session
+
+    engine = get_engine(migrated_settings)
+    with Session(bind=engine) as session:
+        first = UserRepository.upsert_from_claims(
+            session, issuer="iss", subject="sub", email="first@example.test"
+        )
+        session.commit()
+        # Second call takes the ON CONFLICT path rather than inserting a duplicate.
+        second = UserRepository.upsert_from_claims(
+            session, issuer="iss", subject="sub", email="second@example.test"
+        )
+        session.commit()
+        third = UserRepository.upsert_from_claims(session, issuer="iss", subject="sub")
+        session.commit()
+
+        assert first.id == second.id == third.id
+        assert third.email == "second@example.test"
+        assert session.query(User).count() == 1
 
 
 def _rsa_key():

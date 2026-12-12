@@ -48,7 +48,15 @@ try {
     }
 
     Invoke-Checked "fixtures: independent verifier" (Join-Path $root "fixtures/alerts") {
+        uv sync --locked
+        if ($LASTEXITCODE -ne 0) { return }
         uv run python verify.py
+    }
+
+    Invoke-Checked "oracle probe: pytest" (Join-Path $root "tools/oracle_probe") {
+        uv sync --locked
+        if ($LASTEXITCODE -ne 0) { return }
+        uv run pytest -q
     }
 
     Invoke-Checked "frontend: npm ci + build + vitest" (Join-Path $root "frontend") {

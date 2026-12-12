@@ -44,6 +44,14 @@ def readyz(request: Request) -> JSONResponse:
             status_code=503,
             content={"status": "unavailable", "db": "error", "worker_isolated": isolated},
         )
+    if not settings.is_local and not isolated:
+        # Non-local environments must not receive traffic until task02 enforces the
+        # isolation policy. Fail closed rather than advertise readiness without it.
+        log_event("readyz.worker_isolation_missing", env=settings.env)
+        return JSONResponse(
+            status_code=503,
+            content={"status": "unavailable", "db": "ok", "worker_isolated": False},
+        )
     return JSONResponse(
         status_code=200,
         content={"status": "ready", "db": "ok", "worker_isolated": isolated},

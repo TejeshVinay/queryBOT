@@ -20,7 +20,15 @@ step "backend: uv sync --locked + pytest"
 step "fixtures: independent verifier"
 (
     cd "$root/fixtures/alerts"
+    uv sync --locked
     uv run python verify.py
+)
+
+step "oracle probe: pytest"
+(
+    cd "$root/tools/oracle_probe"
+    uv sync --locked
+    uv run pytest -q
 )
 
 step "frontend: npm ci + build + vitest"
