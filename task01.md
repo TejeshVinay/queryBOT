@@ -502,8 +502,8 @@ Legend — `T1` unit/service, `T2` DB/migration, `T3` API contract, `T4` integra
 | 5 | Backend scaffold + `/api/healthz` | [x] | [x] | — | [x] | — | — | [x] |
 | 6 | Typed settings + validators | [x] | [x] | — | — | — | — | [x] |
 | 7 | JSON logging, request id, error envelope | [x] | [x] | — | [x] | — | — | [x] |
-| 8 | DB session/transaction + `/api/readyz` | [ ] | [ ] | [ ] | [ ] | — | — | |
-| 9 | Alembic + migration M1 | [ ] | — | [ ] | — | — | — | |
+| 8 | DB session/transaction + `/api/readyz` | [x] | [x] | [x] | [x] | — | — | [x] |
+| 9 | Alembic + migration M1 | [x] | — | [x] | — | — | — | [x] |
 | 10 | Auth, `RequestScope`, scope guards, `/api/me` | [ ] | [ ] | [ ] | [ ] | — | — | |
 | 11 | Alert fixtures + independent verifier | [ ] | [ ] | [ ] | — | — | [ ] | |
 | 12 | Frontend scaffold + smoke test + build | [ ] | [ ] | — | — | — | [ ] | |
