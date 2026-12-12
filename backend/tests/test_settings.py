@@ -46,7 +46,7 @@ def test_local_defaults_load():
     assert settings.is_local is True
 
 
-def test_all_plan_limits_match_baseline():
+def test_all_plan_limits_present():
     settings = make()
     for name, expected in PLAN_LIMITS.items():
         assert getattr(settings, name) == expected, name

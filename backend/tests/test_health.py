@@ -44,6 +44,20 @@ async def test_healthz_returns_ok():
 
 
 @pytest.mark.asyncio
+async def test_healthz_no_db():
+    """Liveness must succeed even when the configured database is unreachable."""
+    broken = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://user:topsecret@127.0.0.1:1/querybot",
+    )
+    async with client(create_app(broken)) as http:
+        response = await http.get("/api/healthz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    assert "topsecret" not in response.text
+
+
+@pytest.mark.asyncio
 async def test_unknown_route_uses_envelope():
     async with client(build_app()) as http:
         response = await http.get("/api/does-not-exist")

@@ -62,6 +62,7 @@ Health checks: `GET /api/healthz` (liveness, no database) and `GET /api/readyz`
 ```powershell
 # Backend — starts an embedded PostgreSQL 16.2 automatically
 cd backend
+uv sync --locked
 uv run pytest -q
 
 # Frontend
@@ -71,13 +72,28 @@ npm run build
 npx vitest run
 
 # Everything
-./scripts/ci.ps1
+./scripts/ci.ps1        # Windows PowerShell
+./scripts/ci.sh         # POSIX / Git Bash
 ```
 
 Database tests use `QB_TEST_DATABASE_URL` when set. Otherwise the suite starts a
 session-scoped embedded server (`pgserver`, PostgreSQL 16.2) and creates disposable
 databases per test. Tests that need a capability the host cannot provide (POSIX process
 isolation on Windows, live Oracle) are reported as `SKIPPED` or `BLOCKED` — never as passed.
+
+## Local CI
+
+`scripts/ci.ps1` (Windows) and `scripts/ci.sh` (POSIX) run the same gate from the repository
+root and stop at the first failure:
+
+1. `backend`: `uv sync --locked` then `uv run pytest -q` (real PostgreSQL 16).
+2. `fixtures/alerts`: `uv run python verify.py` — independent recomputation of the eleven
+   fixture values from the CSV.
+3. `frontend`: `npm ci`, `npm run build`, `npx vitest run`.
+
+Exit code `0` means the gate passed. `backend/uv.lock`, `fixtures/alerts/uv.lock`,
+`tools/oracle_probe/uv.lock` and `frontend/package-lock.json` are committed, so `--locked`
+and `npm ci` fail instead of silently resolving new dependency versions.
 
 ## Fixtures
 
@@ -107,7 +123,7 @@ from one table of fixed rows. Expected values are computed independently of appl
 
 | File | Master-plan phase | Status |
 |---|---|---|
-| `task01.md` | Phase 00 + 01 — feasibility artefacts, foundation, identity | In progress |
+| `task01.md` | Phase 00 + 01 — feasibility artefacts, foundation, identity | Complete (2026-12-12) |
 | `task02.md` | Phase 02 — connectors and isolation | Planned |
 | `task03.md` | Phase 03 — catalog and ingestion | Planned |
 | `task04.md`+ | Phases 04+ | Not yet written |

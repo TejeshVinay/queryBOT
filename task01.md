@@ -1,7 +1,7 @@
 # TASK-01 — Foundation: feasibility register + application foundation & identity (Master Plan Phase 00 + Phase 01)
 
 **Master plan reference:** `QueryBOT_Master_Implementation_Plan.md` §3 (architecture, storage, API, config baseline), §6 Phase 00 and Phase 01, §7 (fixtures, cases E01–E30), §8 (delivery policy)
-**Task file status:** Planned — not implemented
+**Task file status:** Implemented — Phase 01 gate passed 2026-12-12
 **Created:** 2026-12-12
 **Depends on:** nothing (this is the first task file)
 **Unblocks:** `task02.md` (Phase 02 connectivity), `task03.md` (Phase 03 catalog & ingestion), `task04.md`+ (run loop / artifacts / model gateway)
@@ -506,8 +506,8 @@ Legend — `T1` unit/service, `T2` DB/migration, `T3` API contract, `T4` integra
 | 9 | Alembic + migration M1 | [x] | — | [x] | — | — | — | [x] |
 | 10 | Auth, `RequestScope`, scope guards, `/api/me` | [x] | [x] | [x] | [x] | — | — | [x] |
 | 11 | Alert fixtures + independent verifier | [x] | [x] | [x] | — | — | [x] | [x] |
-| 12 | Frontend scaffold + smoke test + build | [ ] | [ ] | — | — | — | [ ] | |
-| 13 | Local CI scripts + README | [ ] | — | — | — | — | [ ] | |
+| 12 | Frontend scaffold + smoke test + build | [x] | [x] | — | — | — | [x] | [x] |
+| 13 | Local CI scripts + README | [x] | — | — | — | — | [x] | [x] |
 
 **Execution notes (environment deviations, recorded as executed):**
 - 2026-12-12 — Docker is not installed on the development host. `docker-compose.dev.yml` is created and validated (YAML parse, `postgres:16` image asserted) but the container could not be started here. The database-health verification for Step 1 was satisfied with `pgserver` 0.1.4 (embedded **PostgreSQL 16.2**, win_amd64 wheel): `select version()` returned `PostgreSQL 16.2 ... x86_64-pc-mingw64`. The Docker path remains documented in `README.md` for hosts that have it.
@@ -537,7 +537,7 @@ Legend — `T1` unit/service, `T2` DB/migration, `T3` API contract, `T4` integra
 
 | File | Master-plan phase | Status |
 |---|---|---|
-| `task01.md` (this file) | Phase 00 + Phase 01 | Planned |
+| `task01.md` (this file) | Phase 00 + Phase 01 | Completed |
 | `task02.md` | Phase 02 — connector contracts, DuckDB worker isolation, DuckDB + Oracle connectors | Planned |
 | `task03.md` | Phase 03 — catalog M2, imports M3, preview/confirm, catalog API | Planned |
 | `task04.md` | Phase 04 — threads/runs/events M4, SQL policy, query service, results/artifacts M5 | Not yet written |
