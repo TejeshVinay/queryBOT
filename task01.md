@@ -501,7 +501,7 @@ Legend — `T1` unit/service, `T2` DB/migration, `T3` API contract, `T4` integra
 | 4 | Oracle probe with BLOCKED path | [x] | [x] | — | — | [x] | — | [x] |
 | 5 | Backend scaffold + `/api/healthz` | [x] | [x] | — | [x] | — | — | [x] |
 | 6 | Typed settings + validators | [x] | [x] | — | — | — | — | [x] |
-| 7 | JSON logging, request id, error envelope | [ ] | [ ] | — | [ ] | — | — | |
+| 7 | JSON logging, request id, error envelope | [x] | [x] | — | [x] | — | — | [x] |
 | 8 | DB session/transaction + `/api/readyz` | [ ] | [ ] | [ ] | [ ] | — | — | |
 | 9 | Alembic + migration M1 | [ ] | — | [ ] | — | — | — | |
 | 10 | Auth, `RequestScope`, scope guards, `/api/me` | [ ] | [ ] | [ ] | [ ] | — | — | |

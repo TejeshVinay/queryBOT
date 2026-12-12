@@ -6,26 +6,89 @@ connection is opened at import time or at app construction; readiness checks own
 
 from __future__ import annotations
 
-from fastapi import APIRouter, FastAPI
+import logging
 
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.contracts.errors import AppError, ErrorCode, error_response
+from app.routes import health_router
 from app.settings import Settings, get_settings
+from app.telemetry import RequestIdMiddleware, configure_logging
 
 API_PREFIX = "/api"
+
+_LOGGER = logging.getLogger("querybot")
+
+
+def _http_status_to_code(status_code: int) -> ErrorCode:
+    if status_code == 401:
+        return ErrorCode.UNAUTHENTICATED
+    if status_code == 403:
+        return ErrorCode.FORBIDDEN
+    if status_code == 404:
+        return ErrorCode.NOT_FOUND
+    if status_code == 409:
+        return ErrorCode.CONFLICT
+    if 400 <= status_code < 500:
+        return ErrorCode.INVALID_ARGS
+    return ErrorCode.INTERNAL
+
+
+async def _app_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AppError)
+    return error_response(request, exc.code, exc.message, exc.status_code)
+
+
+async def _validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    details = [
+        {
+            "loc": [str(part) for part in error.get("loc", ())],
+            "msg": str(error.get("msg", "invalid value")),
+        }
+        for error in exc.errors()
+    ]
+    return error_response(
+        request,
+        ErrorCode.INVALID_ARGS,
+        "request validation failed",
+        details=details,
+    )
+
+
+async def _http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    code = _http_status_to_code(exc.status_code)
+    message = "not found" if exc.status_code == 404 else str(exc.detail)
+    return error_response(request, code, message, exc.status_code)
+
+
+async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    _LOGGER.error(
+        "unhandled_error",
+        exc_info=exc,
+        extra={"fields": {"path": request.url.path, "error_type": type(exc).__name__}},
+    )
+    return error_response(request, ErrorCode.INTERNAL, "internal error")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     resolved = settings or get_settings()
+    configure_logging(resolved.log_level)
+
     app = FastAPI(title="QueryBOT API", version="0.1.0")
     app.state.settings = resolved
 
-    api = APIRouter(prefix=API_PREFIX)
+    app.add_middleware(RequestIdMiddleware)
+    app.include_router(health_router, prefix=API_PREFIX)
 
-    @api.get("/healthz")
-    def healthz() -> dict[str, str]:
-        """Liveness only. Must not touch the database or any external service."""
-        return {"status": "ok"}
-
-    app.include_router(api)
+    app.add_exception_handler(AppError, _app_error_handler)
+    app.add_exception_handler(RequestValidationError, _validation_error_handler)
+    app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
     return app
 
 
