@@ -32,8 +32,20 @@ def test_formatter_merges_safe_fields():
     assert payload["user_id"] == "u1"
 
 
-def test_log_event_drops_sensitive_fields(caplog):
-    with caplog.at_level(logging.INFO, logger="querybot"):
+def test_log_event_drops_sensitive_fields():
+    captured: list[logging.LogRecord] = []
+
+    class Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            captured.append(record)
+
+    logger = logging.getLogger("querybot")
+    handler = Capture()
+    previous_level, previous_propagate = logger.level, logger.propagate
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    try:
         log_event(
             "test.event",
             user_id="u1",
@@ -42,9 +54,13 @@ def test_log_event_drops_sensitive_fields(caplog):
             rows=[[1]],
             dsn="postgresql://u:p@h/db",
         )
-    records = [r for r in caplog.records if r.name == "querybot"]
-    assert records, "log_event produced no record"
-    fields = records[-1].fields
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(previous_level)
+        logger.propagate = previous_propagate
+
+    assert captured, "log_event produced no record"
+    fields = captured[-1].fields
     assert fields["user_id"] == "u1"
     assert fields["redacted_fields"] == ["dsn", "password", "rows", "sql"]
     assert "password" not in fields

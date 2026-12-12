@@ -24,7 +24,9 @@ from app.settings import Settings  # noqa: E402
 config = context.config
 if config.config_file_name is not None:
     try:
-        fileConfig(config.config_file_name)
+        # disable_existing_loggers defaults to True and would silence the application logger
+        # for any process that runs migrations (tests, bootstrap scripts, deployments).
+        fileConfig(config.config_file_name, disable_existing_loggers=False)
     except Exception:  # pragma: no cover - logging config is optional in tests
         pass
 
