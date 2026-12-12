@@ -4,9 +4,11 @@ A model-independent conversational analyst for structured data. Users connect an
 Oracle schema or import CSV/XLSX, then work in a chat session where the agent discovers the
 catalog, writes safe SQL, verifies its claims and returns inspectable, downloadable results.
 
-The authoritative specification is [`QueryBOT_Master_Implementation_Plan.md`](QueryBOT_Master_Implementation_Plan.md).
-Work is executed from the numbered task files in the repository root (`task01.md`, `task02.md`, …).
-Each task file carries its own tracker; a step is only marked done when its verification passes.
+The authoritative specification is [`QueryBOT_MVP_Implementation_Plan.md`](QueryBOT_MVP_Implementation_Plan.md)
+(v4.0, six-phase MVP delivery plan). Superseded v3.0 planning documents are kept under
+[`archive/`](archive/). Work is executed from the numbered task files in the repository root
+(`task01.md`, `task02.md`, …). Each task file carries its own tracker; a step is only marked
+done when its verification passes.
 
 ## Repository layout
 
@@ -18,6 +20,7 @@ research/           Phase 00 reuse register (no copied code)
 docs/adr/           Architecture decision records
 tools/oracle_probe/ Standalone Oracle feasibility probe (no writes)
 scripts/            Local CI
+archive/            Superseded v3.0 master plan and old unimplemented task specs
 docker-compose.dev.yml
 ```
 
@@ -124,9 +127,10 @@ from one table of fixed rows. Expected values are computed independently of appl
 
 ## Task roadmap
 
-| File | Master-plan phase | Status |
+| File | MVP-plan phase | Status |
 |---|---|---|
-| `task01.md` | Phase 00 + 01 — feasibility artefacts, foundation, identity | Complete (2026-12-12) |
-| `task02.md` | Phase 02 — connectors and isolation | Planned |
-| `task03.md` | Phase 03 — catalog and ingestion | Planned |
-| `task04.md`+ | Phases 04+ | Not yet written |
+| `task01.md` | Phase 1 — Foundation (feasibility artefacts, app skeleton, identity, M1) | Complete (2026-12-12) |
+| `task02.md` | Phase 2 (1/3) — Grant integrity M2, connectors, DuckDB isolation, Oracle mock | Planned |
+| `task03.md` | Phase 2 (2/3) — Dataset ingestion, catalog discovery M3, source registration | Planned |
+| `task04.md` | Phase 2 (3/3) — SQL validation, execution, result storage M4, pagination, Excel export | Planned |
+| `task05.md`+ | Phases 3–6 (Agent, Chat UI, Intelligence, Hardening) | Not yet written (derive after Phase 2 verification) |

@@ -1,475 +1,318 @@
-# TASK-03 — Metadata catalog and dataset ingestion (Master Plan Phase 03)
+# TASK-03 — Dataset Ingestion & Catalog Discovery (MVP Phase 2, Part 2)
 
-**Master plan reference:** §3 (storage contract, migrations M2/M3, config baseline), §5.1 (source registration, import lifecycle, metadata refresh), §5.3 (types), §6 Phase 03, §7 cases E01/E02/E11/E19/E25/E27
-**Task file status:** Planned — not implemented
-**Created:** 2026-12-12
-**Depends on:** `task01.md` (M1, scope, settings, fixtures), `task02.md` (connector contract, isolated worker, `GET /api/sources`, registry)
-**Unblocks:** `task04.md` (query service consumes catalog for SQL validation), `task05.md` (`search_catalog`/`describe_object` tools)
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` or `superpowers:executing-plans` to implement this plan step-by-step. Check boxes only after each step's verification command passes.
 
----
+**Goal:** Implement the versioned metadata catalog (M3), catalog refresh/search/describe services, safe CSV/XLSX upload staging, preview, atomic DuckDB materialization and publication, and Oracle source registration/refresh routes.
 
-## 1. Goal
+**Architecture:** `catalog/` stores immutable source catalog revisions in PostgreSQL (`catalog_revisions`, `catalog_objects`, `catalog_columns`, `relationships`) and exposes deterministic keyword search and object describe without running `SELECT` on user data tables. `ingestion/` streams uploads to opaque server staging, enforces archive/size/formula guards, runs `preview` and `materialize` in a one-shot JSON subprocess (`ingestion/worker.py`, no binary RPC), and atomically publishes a managed DuckDB source granted to the importing user only alongside its initial catalog revision.
 
-Publish an **authorized, versioned catalog** and a **safe import pipeline**:
+**Tech Stack:** Python 3.12, FastAPI (`UploadFile` + `python-multipart`), SQLAlchemy 2 + Alembic, PostgreSQL 16, `openpyxl` (runtime), `duckdb`, `pytest`.
 
-1. Migration **M2**: `catalog_revisions`, `catalog_objects`, `catalog_columns`, `relationships`; one current revision per source, previous revisions immutable.
-2. Migration **M3**: `imports` (staging record, preview document, state machine).
-3. Discovery adapters that normalize DuckDB and Oracle metadata (`ALL_*` dictionaries restricted to configured schemas) into the `ObjectMeta` contract from `task02.md`.
-4. Catalog publication service: candidate revision → fingerprint → atomic publish; unchanged fingerprint = no-op; failure preserves the current revision.
-5. Catalog retrieval + API: exact/alias ranking, stable tie-break, bounded results, full object describe.
-6. Upload staging with size/checksum/TTL, preview of CSV/XLSX in an isolated worker with ZIP and formula protections, explicit type overrides, duplicate-header rejection.
-7. Confirm → typed DuckDB tables in the isolated worker → discover → publish source + catalog in one transaction; idempotent retry.
-8. Oracle source registration/refresh wired to the same catalog semantics, with live execution gated.
-
-**Exit criterion (plan §6, Phase 03):** CSV/XLSX preview and confirmation, transactional catalog revision, deterministic schema retrieval and correct permissions; live Oracle metadata gate tracked separately.
+**Spec:** [`QueryBOT_MVP_Implementation_Plan.md`](QueryBOT_MVP_Implementation_Plan.md) §1.1, §3.1, §5.2, §5.3, §7.2, §10, §11, §12.
 
 ---
 
-## 2. Scope
+## Global Constraints
 
-### In scope
-- `backend/alembic/versions/0002_m2_catalog.py`, `0003_m3_imports.py`.
-- `backend/app/catalog/` — `service.py` (publish/refresh), `retrieval.py` (search/describe), `adapters.py` (ObjectMeta ↔ rows).
-- `backend/app/ingestion/` — `staging.py`, `preview.py`, `confirm.py`, `worker.py` (isolated parse/build process), `archive_guard.py`.
-- `backend/app/isolation/protocol.py` (shared frame codec; `connectors/duckdb_worker/protocol.py` becomes a one-line re-export).
-- `backend/app/routes/{catalog,imports}.py`; extend `routes/sources.py`.
-- `backend/app/persistence/models.py` additions + `repositories.py` additions.
-- Tests for all of the above.
+- Preserve `task01.md` and `task02.md` contracts (`Connector`, `ObjectMeta`, `ConnectorRegistry.resolve`, `ErrorCode`).
+- Migration M3 (`0003_m3_catalog_and_imports.py`) appends to M2 (`down_revision = "0002_m2_grant_integrity"`).
+- **A preview never creates a queryable source.** Only explicit `POST /api/imports/{id}/confirm` publishes a source.
+- Imported DuckDB sources are granted to the **importing user** (`subject_kind='user'`, `subject_id=scope.user_id`), never automatically shared with the whole workspace.
+- **Never evaluate spreadsheet formulas or fetch external links:** reject uncached XLSX formulas (`INVALID_ARGS` naming sheet/cell ref only), label cached values (`cached_value=True`), reject `.xls`/`.xlsm`/encrypted workbooks, and keep literal CSV text like `=SUM(A1:A2)` as plain string.
+- Preserve leading-zero identifiers (`0001`) as `string`; keep ambiguous dates (`01/02/2026`) as `string` with warning unless explicitly typed.
+- Untrusted CSV/XLSX preview/confirm requires verified isolation (`can_run_untrusted_duckdb(settings)`); when missing on Windows dev with `allow_unisolated_worker=False`, return `503 SOURCE_UNAVAILABLE` (except explicit local fixture mode / test env with `allow_unisolated_worker=True`).
+- Never return filesystem paths, secrets, raw cell values, or unredacted errors in API responses or logs.
 
-### Out of scope
-- SQL policy, query execution, results, artifacts → `task04.md`.
-- Relationship *suggestions* (type/overlap probing) → R2, `task10.md`. M2 stores `origin` so suggestions can arrive later without migration.
-- Profile stats → R2.
-- Frontend import dialog / catalog explorer → `task09.md`.
-- Live Oracle acceptance (Phase 11) — code + mock tests only here.
+## Review Focus
 
-### Constraints carried from the master plan
-- Import states: `received → staged → previewed → confirmed/materializing → published`, or `failed/expired`. **A preview never creates a queryable source.**
-- “Reject invalid data atomically.” “A repeat confirmation should return the existing published source or a clear conflict, not create duplicates.”
-- “Keep leading zeros and exact decimals as text when necessary.” “Never evaluate formulas.” “Label cached values.”
-- “Collect a complete candidate revision … publish atomically. On unchanged fingerprint, retain current revision or record a no-op refresh. On failure, previous revision remains available.”
-- “When a column or relationship changes, quarantine dependent memory definitions and examples until reviewed” — no memory exists yet; the dependency check is a no-op returning `pending_review=[]`.
-- `catalog_revision` and `source.grant_epoch` must be available for every later result record.
+1. **Duplicate headers & conflicting overrides at confirm:** Headers differing only in whitespace/case or two user overrides producing the same `canonical_name` within one table must block confirmation with `409 CONFLICT` before DuckDB materialization begins.
+2. **XLSX uncached formula vs CSV formula-like text:** In `alerts.xlsx`, cell notes contain literal text `"Resolved; literal cell text follows =SUM(A1:A2)"` (not a formula), whereas an actual Excel formula `=1+1` without a cached value must fail preview (`422 INVALID_ARGS`), and a cached formula must carry `cached_value=True`.
+3. **Cross-device `os.replace` & orphan DuckDB cleanup on commit failure:** Create the temp DuckDB file inside `{data_root}/{source_id}/` (same filesystem as `data.duckdb`) so `os.replace` is atomic; if PostgreSQL commit fails after file placement, unlink the file immediately and sweep any orphaned directories at startup.
+4. **Idempotent confirmation retry vs changed payload:** Repeating `POST /api/imports/{id}/confirm` after success with the same `expected_checksum` returns the existing `source_id` and `catalog_revision_id` without creating a second source; repeating with mismatched checksum or after expiry returns `409 CONFLICT` / `410 REQUEST_EXPIRED`.
+5. **Oracle `allowed_schemas` filtering & failed refresh preservation:** Objects returned outside an alias's configured `allowed_schemas` are dropped (never persisted); a failed Oracle refresh rolls back cleanly leaving the previous `current_catalog_revision_id` active, or leaves a newly registered unreachable Oracle source `active=False` with no fake catalog.
 
 ---
 
-## 3. Assumptions
+## 1. Objective & Expected Outcome
 
-| ID | Assumption | Basis |
+Deliver dataset ingestion and catalog metadata management:
+
+1. **Migration M3 (`0003_m3_catalog_and_imports.py`):** `catalog_revisions`, `catalog_objects`, `catalog_columns`, `relationships`, `sources.current_catalog_revision_id`/`catalog_rev`, and `imports`.
+2. **Catalog Discovery, Refresh & Retrieval (`backend/app/catalog/`):** Deterministic fingerprinting, atomic candidate-to-published refresh, ranked keyword search (`search_objects`), and full object describe (`describe_object`), wired to `GET /api/sources/{id}/catalog`, `GET /api/catalog/objects/{object_id}`, `POST /api/sources/{id}/refresh`, and `POST /api/sources/oracle`.
+3. **Upload Staging & Archive Guard (`backend/app/ingestion/`):** Streaming 25 MiB cap, SHA-256 checksum, TTL expiry, ZIP-bomb / path-traversal / symlink / macro / OLE-encrypted workbook rejection.
+4. **One-Shot Ingestion Worker (`ingestion/worker.py`):** JSON stdin/stdout subprocess for CSV/XLSX preview (conservative type inference, leading-zero text protection, formula guard, 10-sheet / 100k-row caps) and typed DuckDB materialization.
+5. **Atomic Confirm & Lifecycle Cleanup:** Ownership/checksum/expiry/override checks, user-scoped source creation, atomic file + catalog publication, idempotent retry, and bounded startup sweep for expired staging/orphan temp files.
+
+**Expected outcome:** Uploading `fixtures/alerts/alerts.csv` or `alerts.xlsx` previews `"0001"` as `string`, confirms into a managed DuckDB source with 10 `alerts` rows (and 5 `alert_events` rows for XLSX), publishes revision 1 in PostgreSQL, and makes all objects and columns searchable and describable via `/api/sources/{id}/catalog` and `/api/catalog/objects/{id}` with zero source SQL queries.
+
+---
+
+## 2. Existing Implementation Relevant to This Task
+
+- `backend/pyproject.toml`: `openpyxl>=3.1` is currently in `[dependency-groups] dev` — must move to `[project] dependencies` along with `python-multipart`.
+- `backend/app/settings.py`: Already has `staging_root`, `data_root`, `import_staging_ttl_seconds = 86_400`, `xlsx_max_entries = 512`, `xlsx_max_entry_uncompressed_bytes = 20_971_520`, `xlsx_uncompressed_max_bytes = 104_857_600`, `upload_max_bytes = 26_214_400`, `import_max_sheets = 10`, `import_max_rows = 100_000`, `preview_sample_rows = 20`, `catalog_search_default_limit = 20`, `catalog_search_max_limit = 50`, `ingestion_worker_memory_limit = "512MB"`, `ingestion_worker_timeout_seconds = 60`.
+- `backend/app/contracts/enums.py`: Already defines `CatalogRevisionStatus` (`candidate`, `published`, `failed`) and `SourceKind` (`oracle`, `duckdb`).
+- `backend/app/connectors/`: Provides `Connector`, `ObjectMeta`, `ColumnMeta`, `ForeignKeyMeta`, `ConnectorRegistry.resolve`, `can_run_untrusted_duckdb`, `is_isolation_available`, and `normalize_identifier` from `task02.md`.
+- `fixtures/alerts/alerts.csv` & `alerts.xlsx`: Deterministic fixture with leading-zero `Alert ID` (`0001`..`0010`), `alerts` + `alert_events` sheets, and literal text `Resolved; literal cell text follows =SUM(A1:A2)` in `alert_events.Notes`.
+
+---
+
+## 3. Dependencies
+
+- **Depends on:** `task01.md` (complete) and `task02.md` (M2, connectors, registry, isolation policy).
+- **Unblocks:** `task04.md` (SQLGlot policy resolves physical tables/columns from the published catalog), Phase 3 (`search_schema`/`describe_table` tools).
+- **Dependency changes in `backend/pyproject.toml`:**
+  - Move `openpyxl>=3.1` from `dev` to runtime `dependencies`.
+  - Add `python-multipart>=0.0.12` to runtime `dependencies`.
+  (Run `uv lock && uv sync --locked`.)
+
+---
+
+## 4. In-Scope and Out-of-Scope Functionality
+
+### In Scope
+- Migration **M3** (`0003_m3_catalog_and_imports.py`) + ORM models (`CatalogRevision`, `CatalogObject`, `CatalogColumn`, `Relationship`, `ImportRecord`) + repositories (`CatalogRepository`, `ImportRepository`).
+- `ErrorCode.REQUEST_EXPIRED = "REQUEST_EXPIRED"` (`410`).
+- `backend/app/catalog/`: `fingerprint.py`, `service.py`, `retrieval.py`.
+- `backend/app/contracts/ingestion.py` & `catalog.py`: Pydantic response/request contracts (`PreviewDocument`, `SheetPreview`, `ColumnPreview`, `ConfirmImportRequest`, `CatalogHit`, `ObjectDescription`, etc.).
+- `backend/app/ingestion/`: `archive_guard.py`, `staging.py`, `worker.py`, `preview.py`, `confirm.py`.
+- `backend/app/routes/`: `imports.py`, `catalog.py`, and extend `sources.py` (`POST /api/sources/oracle`, `POST /api/sources/{id}/refresh`).
+- Lifespan startup bounded sweep (`sweep_expired_imports` & orphan temp file cleanup).
+
+### Out of Scope
+- SQL execution, SQLGlot query policy, saved results, pagination, Excel export → `task04.md`.
+- Data-cleaning/ETL rules, arbitrary expressions, relationship auto-suggestion/profiling → deferred to Phase 5 if needed.
+- Semantic/vector embeddings or graph DB.
+- Frontend import dialog or catalog UI → Phase 4.
+
+---
+
+## 5. Files & Functions to Create or Modify
+
+### File Map & Interfaces
+
+| Path | Action | Responsibility |
 |---|---|---|
-| A-01 | `ObjectMeta`, `ColumnMeta`, `ForeignKeyMeta`, `RowBatch` come from `task02.md` unchanged. | Contract |
-| A-02 | Imported sources store data in a per-source DuckDB file at `data/sources/{source_id}/data.duckdb` (configurable root). | Plan §3 “read-only source mount” |
-| A-03 | `imports.id` is the opaque staging identifier; the client never learns a filesystem path. | Plan §5.1 “opaque staging ID” |
-| A-04 | Import TTL defaults to 24h (`import_staging_ttl_seconds=86400`); the plan fixes 24h for results, not staging, so this is a documented default. | Plan §5.1 “expiry” |
-| A-05 | XLSX support covers `.xlsx` only; `.xls` and `.xlsm` are rejected (macros/legacy). | Plan §3 “openpyxl or equivalent safe XLSX reader” |
-| A-06 | Oracle registration is performed by an operator with role `owner` or `data_owner`; the alias must already exist in `config/sources.yaml`. | Plan §5.1 “Only the service can resolve credentials” |
-| A-07 | `sqlglot` is installed now because catalog canonicalisation and later SQL policy both need it; policy itself is `task04.md`. | Plan §3 stack |
+| `backend/pyproject.toml` & `backend/uv.lock` | Modify | Move `openpyxl` to runtime deps; add `python-multipart` |
+| `backend/alembic/versions/0003_m3_catalog_and_imports.py` | Create | M3 catalog tables, `sources` revision columns, `imports` table (`down_revision = "0002_m2_grant_integrity"`) |
+| `backend/app/persistence/models.py` | Modify | Add `CatalogRevision`, `CatalogObject`, `CatalogColumn`, `Relationship`, `ImportRecord`; add `current_catalog_revision_id` & `catalog_rev` on `Source` |
+| `backend/app/persistence/repositories.py` | Modify | Add `CatalogRepository`, `ImportRepository` |
+| `backend/app/contracts/errors.py` | Modify | Add `REQUEST_EXPIRED = "REQUEST_EXPIRED"` (`410`) |
+| `backend/app/contracts/ingestion.py` | Create | `ColumnPreview`, `SheetPreview`, `PreviewDocument`, `ColumnOverride`, `ConfirmImportRequest`, `PublishImportResult` |
+| `backend/app/contracts/catalog.py` | Create | `CatalogHit`, `CatalogSearchResponse`, `ColumnDescription`, `RelationshipDescription`, `ObjectDescription`, `RefreshResult` |
+| `backend/app/catalog/__init__.py` | Create | Package marker |
+| `backend/app/catalog/fingerprint.py` | Create | `compute_fingerprint(objects: Sequence[ObjectMeta]) -> str` |
+| `backend/app/catalog/service.py` | Create | `CatalogService.refresh(scope, source_id, session, *, connector=None, allowed_schemas=None) -> RefreshResult` |
+| `backend/app/catalog/retrieval.py` | Create | `search_objects(...)`, `describe_object(...)`, `load_catalog_snapshot(session, *, workspace_id, source_id, revision_id)` |
+| `backend/app/ingestion/__init__.py` | Create | Package marker |
+| `backend/app/ingestion/archive_guard.py` | Create | `sniff_upload(filename, head)`, `inspect_xlsx(path, ...)`, `validate_csv_header(path, ...)` |
+| `backend/app/ingestion/staging.py` | Create | `ImportStaging` (`create`, `path_for`, `sweep_expired`) |
+| `backend/app/ingestion/worker.py` | Create | One-shot JSON subprocess: `preview` and `materialize` ops |
+| `backend/app/ingestion/runner.py` | Create | Thin subprocess runner invoking `ingestion.worker` with bounded env, deadline, tree kill |
+| `backend/app/ingestion/preview.py` | Create | `preview_import(scope, import_id, session, settings) -> PreviewDocument` |
+| `backend/app/ingestion/confirm.py` | Create | `confirm_import(scope, import_id, request, session, settings) -> PublishImportResult` |
+| `backend/app/routes/imports.py` | Create | `POST /api/imports`, `GET /api/imports/{id}`, `POST /api/imports/{id}/confirm` |
+| `backend/app/routes/catalog.py` | Create | `GET /api/sources/{id}/catalog`, `GET /api/catalog/objects/{object_id}` |
+| `backend/app/routes/sources.py` | Modify | Add `POST /api/sources/oracle`, `POST /api/sources/{id}/refresh` |
+| `backend/app/routes/__init__.py` & `main.py` | Modify | Mount `imports_router`, `catalog_router`; run bounded startup sweep in lifespan |
+
+### Cross-Task Interfaces
+
+- **Consumes from `task02.md`:**
+  - `ObjectMeta`, `ColumnMeta`, `ForeignKeyMeta`, `Connector`, `ConnectorRegistry`, `normalize_identifier`, `can_run_untrusted_duckdb`, `ErrorCode`
+- **Produces for `task04.md`:**
+  - `CatalogSnapshot` (`revision_id: UUID`, `rev: int`, `objects_by_qualified: dict[str, ObjectDescription]`, `lookup_object(schema, name) -> ObjectDescription | None`) via `load_catalog_snapshot(session, *, workspace_id, source_id, revision_id)` (`app/catalog/retrieval.py`)
+  - `Source.current_catalog_revision_id` & `Source.catalog_rev` (`app/persistence/models.py`)
+  - `CatalogService`, `search_objects`, `describe_object`
 
 ---
 
-## 4. Relevant files
+## 6. Detailed Implementation Behavior
 
-| # | Path | Status | Responsibility |
-|---|---|---|---|
-| 1 | `backend/alembic/versions/0002_m2_catalog.py` | Create | M2 tables + `sources.current_catalog_revision_id` |
-| 2 | `backend/alembic/versions/0003_m3_imports.py` | Create | M3 `imports` table |
-| 3 | `backend/app/persistence/models.py` | Modify | `CatalogRevision`, `CatalogObject`, `CatalogColumn`, `Relationship`, `ImportRecord` |
-| 4 | `backend/app/persistence/repositories.py` | Modify | `CatalogRepository`, `ImportRepository` |
-| 5 | `backend/app/isolation/protocol.py` | Create | Shared 4-byte length + JSON frame codec (moved from `duckdb_worker/protocol.py`) |
-| 6 | `backend/app/connectors/duckdb_worker/protocol.py` | Modify | `from app.isolation.protocol import *` shim |
-| 7 | `backend/app/catalog/__init__.py` | Create | Package marker |
-| 8 | `backend/app/catalog/adapters.py` | Create | `object_meta_to_rows()`, `rows_to_object_meta()` |
-| 9 | `backend/app/catalog/fingerprint.py` | Create | `compute_fingerprint(objects: list[ObjectMeta]) -> str` |
-| 10 | `backend/app/catalog/service.py` | Create | `CatalogService.refresh(source_id) -> RefreshResult`, `publish(candidate)` |
-| 11 | `backend/app/catalog/retrieval.py` | Create | `search_objects(...)`, `describe_object(...)` |
-| 12 | `backend/app/ingestion/__init__.py` | Create | Package marker |
-| 13 | `backend/app/ingestion/archive_guard.py` | Create | ZIP entry/size/path checks, magic-byte sniffing |
-| 14 | `backend/app/ingestion/staging.py` | Create | Stream upload to opaque staging, checksum, TTL sweep |
-| 15 | `backend/app/ingestion/preview.py` | Create | Orchestrate isolated preview, normalize to `PreviewDocument` |
-| 16 | `backend/app/ingestion/worker.py` | Create | Isolated process: CSV/XLSX parse + DuckDB materialize |
-| 17 | `backend/app/ingestion/confirm.py` | Create | Type overrides, materialize, publish source+catalog transactionally |
-| 18 | `backend/app/contracts/ingestion.py` | Create | `PreviewDocument`, `SheetPreview`, `ColumnPreview`, `TypeOverride` |
-| 19 | `backend/app/routes/catalog.py` | Create | `GET /api/sources/{id}/catalog`, `GET /api/catalog/objects/{id}` |
-| 20 | `backend/app/routes/imports.py` | Create | `POST /api/imports`, `GET /api/imports/{id}`, `POST /api/imports/{id}/confirm` |
-| 21 | `backend/app/routes/sources.py` | Modify | `POST /api/sources/oracle`, `POST /api/sources/{id}/refresh` |
-| 22 | `backend/app/settings.py` | Modify | staging root, TTL, XLSX guard limits, import worker limits |
-| 23 | `backend/tests/test_migrations_m2_m3.py` | Create | up/down/up, constraints, one-current-revision |
-| 24 | `backend/tests/catalog/test_fingerprint.py` | Create | Stable hash, no-op on equal, change on column order/type |
-| 25 | `backend/tests/catalog/test_publish.py` | Create | Atomic publish, failure preserves current |
-| 26 | `backend/tests/catalog/test_retrieval.py` | Create | Ranking, quoted identifiers, pagination, scope |
-| 27 | `backend/tests/catalog/test_catalog_api.py` | Create | Endpoint contracts |
-| 28 | `backend/tests/ingestion/test_archive_guard.py` | Create | Zip bomb, traversal, macro, encrypted |
-| 29 | `backend/tests/ingestion/test_preview.py` | Create | Headers, types, formulas, limits, leading zeros |
-| 30 | `backend/tests/ingestion/test_confirm.py` | Create | Atomicity, idempotent retry, failed sheet |
-| 31 | `backend/tests/ingestion/test_imports_api.py` | Create | Multipart contract, 25 MiB, cross-user 404 |
-| 32 | `backend/tests/catalog/test_oracle_registration.py` | Create | Role gate, alias gate, mocked refresh |
+### Step 1: Migration M3 (`0003_m3_catalog_and_imports.py`)
+1. **Catalog tables:**
+   - `catalog_revisions`: `id UUID pk`, `source_id FK sources(id) ON DELETE CASCADE`, `workspace_id FK workspaces(id) ON DELETE CASCADE`, `rev INTEGER NOT NULL CHECK (rev >= 1)`, `status TEXT NOT NULL CHECK (status IN ('candidate','published','failed'))`, `fingerprint TEXT NOT NULL`, `failure_code TEXT NULL`, `published_at TIMESTAMPTZ NULL`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `uq(source_id, rev)`, index `(source_id, status)`.
+   - `catalog_objects`: `id UUID pk`, `revision_id FK catalog_revisions(id) ON DELETE CASCADE`, `workspace_id UUID NOT NULL`, `source_id UUID NOT NULL`, `object_kind TEXT NOT NULL CHECK (object_kind IN ('table','view'))`, `schema_name TEXT NOT NULL`, `object_name TEXT NOT NULL`, `qualified_name TEXT NOT NULL`, `display_name TEXT NOT NULL`, `comment TEXT NULL`, `ordinal INTEGER NOT NULL`, `uq(revision_id, schema_name, object_name)`, index `(revision_id, qualified_name)`.
+   - `catalog_columns`: `id UUID pk`, `object_id FK catalog_objects(id) ON DELETE CASCADE`, `revision_id UUID NOT NULL`, `ordinal INTEGER NOT NULL`, `name TEXT NOT NULL`, `canonical_name TEXT NOT NULL`, `logical_type TEXT NOT NULL CHECK (logical_type IN ('null','boolean','integer','decimal','float','string','date','timestamp','timestamptz'))`, `native_type TEXT NOT NULL`, `nullable BOOLEAN NOT NULL`, `is_primary_key BOOLEAN NOT NULL`, `precision INTEGER NULL`, `scale INTEGER NULL`, `comment TEXT NULL`, `uq(object_id, name)`, `uq(object_id, canonical_name)`.
+   - `relationships`: `id UUID pk`, `revision_id FK catalog_revisions(id) ON DELETE CASCADE`, `name TEXT NOT NULL`, `from_object_id FK catalog_objects(id) ON DELETE CASCADE`, `to_object_id FK catalog_objects(id) ON DELETE CASCADE`, `key_pairs JSONB NOT NULL`, `cardinality TEXT NOT NULL CHECK (cardinality IN ('one_to_one','one_to_many','many_to_one','many_to_many','unknown'))`, `origin TEXT NOT NULL CHECK (origin IN ('declared','suggested','approved'))`, `approved_by UUID NULL`, `approved_at TIMESTAMPTZ NULL`, `uq(revision_id, name)`.
+   - `sources` alteration: add `current_catalog_revision_id UUID NULL` (FK `catalog_revisions(id)` ON DELETE SET NULL via `use_alter=True`) and `catalog_rev INTEGER NULL`.
+2. **Import table (`imports`):**
+   - `id UUID pk`, `workspace_id FK workspaces(id) ON DELETE CASCADE`, `owner_user_id FK users(id) ON DELETE CASCADE`, `filename TEXT NOT NULL`, `content_type TEXT NULL`, `size_bytes BIGINT NOT NULL`, `checksum_sha256 TEXT NOT NULL`, `state TEXT NOT NULL CHECK (state IN ('staged','previewed','confirmed','published','failed','expired'))`, `preview JSONB NULL`, `source_id UUID NULL FK sources(id) ON DELETE SET NULL`, `failure_code TEXT NULL`, `expires_at TIMESTAMPTZ NOT NULL`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`, index `(workspace_id, owner_user_id, state)`.
+3. **`downgrade()`:** Drop `imports`, drop `sources.current_catalog_revision_id` FK & columns, then drop `relationships`, `catalog_columns`, `catalog_objects`, `catalog_revisions`.
+
+### Step 2: Catalog Service, Fingerprinting & Retrieval
+1. **`compute_fingerprint(objects)`:** Canonical JSON sorting objects by `(schema_name, object_name)`, columns by `ordinal`, FKs by `(name, ref_schema, ref_object)`, encoding `json.dumps(..., sort_keys=True, separators=(",", ":"))` → SHA-256 hex. Includes comments so comment updates are also captured cleanly on explicit refresh; identical metadata produces identical fingerprint (`no_op=True`).
+2. **`CatalogService.refresh(...)`:**
+   - Resolves connector via `ConnectorRegistry.resolve(...)` (unless caller passes an in-flight `DuckDBConnector` inside the same `confirm_import` transaction before commit).
+   - Filters `discover()` objects by `allowed_schemas` when configured (drops out-of-scope schema objects with a sanitized `log_event("catalog.schema_filtered", dropped_count=...)` warning).
+   - Validates FK references point to objects inside the candidate revision (drops dangling external FK targets with warning).
+   - Compares fingerprint with current published revision; if identical → returns `RefreshResult(..., no_op=True)`.
+   - Otherwise inserts `catalog_revisions(status='candidate', rev=current_rev + 1)`, inserts objects/columns/declared relationships, updates revision to `status='published', published_at=utcnow()`, and updates `sources.current_catalog_revision_id` and `sources.catalog_rev` in the **same** transaction. Any exception rolls back cleanly so previous published revision remains untouched.
+3. **`retrieval.py`:**
+   - `search_objects(session, *, workspace_id, source_id, revision_id, query, object_kind, limit, offset)`:
+     - Validates `1 <= limit <= settings.catalog_search_max_limit` (50) and `offset >= 0` (`422 INVALID_ARGS` otherwise).
+     - Ranks hits deterministically in Python/SQL: exact `qualified_name` (100) > exact `object_name` (90) > case-insensitive exact (85) > `canonical_name`/alias startswith (70) > token prefix (60) > comment substring (40); empty query returns all objects (`score=10`) sorted by `(ordinal, qualified_name)`. Tie-break: `qualified_name` ascending.
+   - `describe_object(session, *, workspace_id, object_id)`: returns `ObjectDescription` scoped strictly to `workspace_id` + active authorized source (via `SourceRepository.get_authorized`), ordered columns, and declared/approved relationships (`origin` preserved).
+   - `load_catalog_snapshot(...)`: loads all objects & columns for a published revision into a fast lookup structure consumed by `task04.md`'s SQL policy.
+
+### Step 3: Archive Guard, Staging & Ingestion Worker
+1. **`archive_guard.py`:**
+   - `sniff_upload(filename, head)`: case-insensitive extension must be `.csv` or `.xlsx`; `.xls`, `.xlsm`, `.zip` rejected (`INVALID_ARGS`). For `.xlsx`, first 4 bytes must be `PK\x03\x04` and never OLE header `\xD0\xCF\x11\xE0`.
+   - `inspect_xlsx(path, *, max_entries, max_entry_uncompressed_bytes, max_total_uncompressed_bytes)`: iterates `zipfile.ZipFile.infolist()`, enforces `len <= max_entries` (512), rejects absolute paths, `..` traversal, symlinks (`external_attr` mode check), per-entry uncompressed size (`20 MiB`), and cumulative uncompressed size (`100 MiB`).
+2. **`staging.py` (`ImportStaging`):**
+   - `create(scope, upload: UploadFile, session, *, now=None)`: checks `can_run_untrusted_duckdb(settings)` (returns `503 SOURCE_UNAVAILABLE` if isolation missing on host and `allow_unisolated_worker=False`), sniffs extension + magic bytes on first chunk, streams chunks into `{staging_root}/{import_id}/upload.bin` while counting bytes (`> settings.upload_max_bytes` → unlink dir and raise `422 INVALID_ARGS`) and updating `hashlib.sha256()`, inserts `ImportRecord(state='staged', expires_at=now + ttl)`. Client filename is sanitized for display only and never used in any filesystem path.
+   - `sweep_expired(session, *, now=None, limit=100)`: marks expired `staged`/`previewed` rows `state='expired'` and removes their staging directories in bounded batches (`<= 100`).
+3. **`ingestion/worker.py` (one-shot JSON stdin/stdout):**
+   - Reuses minimal isolated env + deadline/tree-kill runner pattern (`ingestion/runner.py`).
+   - **`preview` op:**
+     - CSV: validates UTF-8 (strips BOM), requires non-empty header row, counts rows (`> import_max_rows` → `INVALID_ARGS`), detects duplicate headers (case/whitespace-normalized collisions recorded in `duplicate_headers`), infers conservative logical types across all rows:
+       - Leading-zero digit strings (`len > 1` and starts with `0`, e.g. `"0001"`): always stay `"string"` with warning `"leading_zeros_preserved_as_text"`.
+       - ISO-8601 timestamps/dates (`YYYY-MM-DD`, `YYYY-MM-DDTHH:MM:SS...`): `"date"` / `"timestamp"` / `"timestamptz"`. Ambiguous slash/dash dates like `01/02/2026` stay `"string"` with warning `"date_format_ambiguous"`.
+       - Booleans (`true`/`false`), exact integers, decimals; mixed types fall back conservatively to `"string"`.
+       - Literal `=SUM(...)` text in CSV stays `"string"` (never evaluated).
+       - Caps sample rows in `PreviewDocument` to `settings.preview_sample_rows` (20) so JSONB stays compact (`< 1 MiB`).
+     - XLSX: first pass `openpyxl.load_workbook(path, read_only=True, data_only=False)` scans sheets (`<= import_max_sheets` = 10) and checks every formula cell (`isinstance(val, str) and val.startswith("=")` or `cell.data_type == "f"`). Second pass `data_only=True` checks cached value: if formula exists and cached value is `None` → fail `INVALID_ARGS` reporting `sheet` and `cell_ref` only (never formula text!); if cached value exists → include value and mark column `cached_value=True` with warning `"cached_formula_value"`.
+   - **`materialize` op:**
+     - Reads staged file + selected sheets + column overrides (`canonical_name`, `type`).
+     - Rejects duplicate `canonical_name`s or unparseable type conversions (reporting safe sheet, 1-based row number, column name only — never raw cell data!).
+     - Rejects overriding a leading-zero identifier column to `integer`/`decimal` unless explicitly free of leading zeros (prevents silent `"0001" -> 1` corruption).
+     - Writes typed tables (`CREATE TABLE "sheet" (...)` + parameterized inserts) into the target temp DuckDB path, enforcing total imported row cap (`<= import_max_rows`), then closes DuckDB cleanly.
+
+### Step 4: Preview, Confirm & Source Registration Routes
+1. **`GET /api/imports/{id}` (`preview_import`):**
+   - Loads `ImportRecord` scoped to `(workspace_id, owner_user_id)` → `404 NOT_FOUND` if missing or another user's import!
+   - Checks `expires_at <= now` → marks `expired` and raises `410 REQUEST_EXPIRED`.
+   - If already `previewed` and `preview` exists → returns cached `PreviewDocument`.
+   - Runs one-shot `ingestion/worker.py` `preview` op, persists `preview` JSONB and transitions `staged → previewed`.
+2. **`POST /api/imports/{id}/confirm` (`confirm_import`):**
+   - Loads `ImportRecord` scoped to `(workspace_id, owner_user_id)` → `404` / `410 REQUEST_EXPIRED`.
+   - If `state == 'published'` and `expected_checksum == record.checksum_sha256` and `source_id` exists → idempotently returns existing `PublishImportResult` (status `200` or `201` documented consistently; let's use `200` on idempotent replay or `201` on initial publish).
+   - If `state` not in `('staged', 'previewed')` or `expected_checksum != record.checksum_sha256` → `409 CONFLICT`.
+   - Ensures preview exists (runs preview if still `staged`), checks `duplicate_headers` is empty (else `409 CONFLICT`), validates `selected_sheets` ⊆ preview sheets and overrides valid with no duplicate `canonical_name`s (else `409 CONFLICT` / `422 INVALID_ARGS`).
+   - Allocates `source_id = uuid4()`, creates `{data_root}/{source_id}/`, writes temp DuckDB `{data_root}/{source_id}/.tmp-{uuid4().hex}.duckdb` via `ingestion/worker.py` `materialize`.
+   - Atomically: `os.replace(tmp_db, final_db)` (same directory → atomic POSIX/Windows rename before DB commit makes it discoverable), inside one DB transaction inserts `Source(id=source_id, kind='duckdb', alias=..., connection_ref='managed', grant_epoch=1, created_by=scope.user_id)`, inserts `SourceGrant(source_id=source_id, workspace_id=scope.workspace_id, subject_kind='user', subject_id=scope.user_id, grant_epoch=1)`, runs `CatalogService.refresh(..., connector=DuckDBConnector(...))`, and updates `ImportRecord(state='published', source_id=source_id)`.
+   - On any exception after `os.replace`: unlinks `final_db` and removes empty source dir, records `ImportRecord(state='failed', failure_code=...)` in a separate short transaction, and re-raises `AppError`.
+3. **`POST /api/sources/oracle` & `POST /api/sources/{id}/refresh`:**
+   - Both require `require_data_owner(scope)` (`owner` or `data_owner`; `member`/`viewer` → `403 FORBIDDEN`).
+   - `POST /api/sources/oracle`: checks alias exists in `sources.yaml` with `kind == "oracle"` (`422 INVALID_ARGS` if unknown/wrong kind, without echoing raw config); inserts `Source` + workspace `SourceGrant`, calls `CatalogService.refresh`. If probe/discovery fails (`SOURCE_UNAVAILABLE`), rolls back or keeps source `active=False` with `503 SOURCE_UNAVAILABLE` (never publishes a fake catalog!).
+   - `POST /api/sources/{id}/refresh`: calls `CatalogService.refresh(scope, source_id, session)` → `200 {source_id, revision_id, rev, no_op, object_count}`. Failed refresh leaves previous published revision intact.
+4. **`GET /api/sources/{id}/catalog` & `GET /api/catalog/objects/{object_id}`:**
+   - Requires `require_source_access(scope, source_id, session)`.
+   - Returns `409 CONFLICT` if source has no published `current_catalog_revision_id` yet, `404` if unauthorized/revoked.
 
 ---
 
-## 5. File-by-file / function-by-function audit
+## 7. Integration Requirements
 
-### M2 schema (exact)
-| Table | Columns / constraints |
+- `main.py` lifespan calls a bounded startup cleanup (`sweep_expired_imports` + orphan `.tmp-*.duckdb` older than TTL) without blocking startup on huge trees (`<= 100` items per tick).
+- `task04.md` consumes `load_catalog_snapshot(...)`, `Source.current_catalog_revision_id`, `Source.catalog_rev`, and published managed DuckDB sources directly.
+
+---
+
+## 8. Failure Scenarios
+
+| Failure | Required Behavior |
 |---|---|
-| `catalog_revisions` | `id UUID pk`; `source_id fk sources on delete cascade`; `workspace_id fk workspaces`; `rev int not null check (rev >= 1)`; `status text check in ('candidate','published','failed')`; `fingerprint text not null`; `failure_code text null`; `published_at timestamptz null`; `created_at timestamptz`; **uq(source_id, rev)**; index `(source_id, status)` |
-| `catalog_objects` | `id`; `revision_id fk catalog_revisions on delete cascade`; `workspace_id`; `source_id`; `object_kind text check in ('table','view')`; `schema_name text`; `object_name text`; `qualified_name text`; `display_name text`; `comment text null`; `ordinal int`; **uq(revision_id, schema_name, object_name)**; index `(revision_id, qualified_name)` |
-| `catalog_columns` | `id`; `object_id fk catalog_objects on delete cascade`; `revision_id`; `ordinal int`; `name text`; `canonical_name text`; `logical_type text check in (…)`; `native_type text`; `nullable bool`; `is_primary_key bool`; `comment text null`; **uq(object_id, name)**, **uq(object_id, canonical_name)** |
-| `relationships` | `id`; `revision_id`; `name text`; `from_object_id`; `to_object_id`; `key_pairs jsonb not null` (ordered `[["col","ref_col"], …]`); `cardinality text check in ('one_to_one','one_to_many','many_to_one','many_to_many','unknown')`; `origin text check in ('declared','suggested','approved')`; `evidence jsonb null`; `approved_by UUID null`; `approved_at timestamptz null`; **uq(revision_id, name)** |
-| `sources` (alter) | add `current_catalog_revision_id UUID null` + FK to `catalog_revisions(id)` via `use_alter=True` (circular); add `catalog_rev int null` mirroring the current revision number for cheap joins |
-
-**One current revision invariant:** enforced by the service (`UPDATE sources SET current_catalog_revision_id=…` in the publish transaction) plus a test that two published revisions for one source leaves exactly one pointer. A partial unique index is deliberately *not* used because previous revisions remain `published` by design.
-
-### M3 schema
-`imports`: `id UUID pk`; `workspace_id`; `owner_user_id fk users`; `filename text`; `content_type text`; `size_bytes bigint`; `checksum_sha256 text`; `state text check in ('staged','previewed','confirmed','published','failed','expired')`; `preview jsonb null`; `source_id UUID null fk sources`; `failure_code text null`; `expires_at timestamptz not null`; `created_at`, `updated_at`; index `(workspace_id, owner_user_id, state)`.
-
-### `catalog/fingerprint.py`
-```python
-def compute_fingerprint(objects: Sequence[ObjectMeta]) -> str
-```
-Canonical JSON: objects sorted by `(schema_name, object_name)`; columns by `ordinal`; keys ordered; every field except comments included (comment-only changes must **not** create a revision — assert it). `json.dumps(..., sort_keys=True, separators=(",",":"))` → SHA-256 hex.
-
-### `catalog/service.py`
-```python
-@dataclass(frozen=True)
-class RefreshResult:
-    source_id: UUID
-    revision_id: UUID
-    rev: int
-    no_op: bool
-    fingerprint: str
-    object_count: int
-    pending_review: list[UUID]   # memory quarantine hook; empty until task08
-
-class CatalogService:
-    def __init__(self, session: Session, registry: ConnectorRegistry) -> None
-    def refresh(self, scope: RequestScope, source_id: UUID) -> RefreshResult
-    def _publish(self, source, candidate_objects, fingerprint) -> RefreshResult
-```
-`refresh` order (exact):
-1. `registry.resolve(scope, source_id, session)` (authorization + alias + kind) → connector.
-2. `connector.discover()` → `list[ObjectMeta]`; empty list is a valid empty catalog (record, do not fail).
-3. `fingerprint = compute_fingerprint(objects)`.
-4. Current published revision exists and fingerprint equal → insert nothing, return `no_op=True`.
-5. Else create `catalog_revisions(status='candidate', rev=current_rev+1)`, bulk insert objects/columns/relationships, then in the **same transaction** set `status='published'`, `published_at`, and `sources.current_catalog_revision_id`/`catalog_rev`.
-6. Any exception → transaction rollback; previous revision untouched; log `event="catalog.refresh_failed"` with `source_id`, `error_code`.
-
-### `catalog/retrieval.py`
-```python
-@dataclass(frozen=True)
-class CatalogHit:
-    object_id: UUID; qualified_name: str; display_name: str; object_kind: str; score: int; comment: str | None
-
-def search_objects(session, *, workspace_id, source_id, revision_id, query: str,
-                   object_kind: str | None, limit: int, offset: int) -> tuple[list[CatalogHit], int]
-def describe_object(session, *, workspace_id, object_id) -> ObjectDescription
-```
-Ranking (deterministic, testable): exact `qualified_name` match (100) > exact `object_name` (90) > case-insensitive exact (85) > `canonical_name`/alias startswith (70) > token-prefix (60) > substring in comment (40). Tie-break: `qualified_name` ascending. `limit` default 20, max 50 (`INVALID_ARGS` above).
-`describe_object` returns object + ordered columns + declared/approved relationships with `origin` labels. Suggested relationships are returned but flagged; nothing consumes them yet.
-
-### `ingestion/archive_guard.py`
-```python
-def inspect_xlsx(path: Path, *, max_entries: int, max_uncompressed_bytes: int) -> None
-def sniff_upload(filename: str, head: bytes) -> Literal["csv","xlsx"]
-```
-Checks (each raises `AppError(INVALID_ARGS)` with a column/file-level reason, never raw cell content):
-- extension in `{.csv,.xlsx}` (case-insensitive); `.xls/.xlsm/.zip` rejected
-- XLSX magic `PK\x03\x04`; OLE/encrypted header `\xD0\xCF\x11\xE0` → reject
-- entry count, per-entry size, total uncompressed size, no absolute paths, no `..`, no symlink entries
-- CSV: valid UTF-8 (BOM allowed and stripped), header present, ≤ `import_max_rows` after parse
-
-### `ingestion/worker.py`
-Reuses `isolation/protocol.py`. Ops:
-- `{"op":"preview_workbook","path":…,"max_rows":…,"max_sheets":…}` → `PreviewDocument` JSON
-- `{"op":"preview_csv","path":…,"max_rows":…}` → `PreviewDocument`
-- `{"op":"materialize","path":…,"target":…,"sheets":[…],"overrides":[…]}` → `{"tables":[…],"rows":[…]}`
-- `{"op":"close"}`
-Must set `openpyxl.load_workbook(read_only=True, data_only=False)` for the *formula scan* pass and `data_only=True` for the *value* pass. A formula cell with no cached value → `INVALID_ARGS` with `sheet`/`cell_ref` only (no formula text). A formula cell with a cached value → included with `cached_value=true` in `ColumnPreview.warnings`.
-
-### `ingestion/staging.py`
-```python
-class ImportStaging:
-    def __init__(self, root: Path, settings: Settings) -> None
-    def create(self, scope: RequestScope, upload: UploadFile) -> ImportRecord      # streams, caps, hashes
-    def path_for(self, import_id: UUID) -> Path
-    def sweep_expired(self, now: datetime) -> int                                  # bounded batch, e.g. 100
-```
-Streaming cap: accumulate `size_bytes`; on exceed → `INVALID_ARGS` (“file exceeds 25 MiB”) and delete the partial file. Checksum computed while streaming. Staging path: `{root}/{import_id}/upload.bin`; never derived from the client filename.
-
-### `ingestion/preview.py`
-`preview_import(scope, import_id) -> PreviewDocument`, spawns the ingestion worker (same client pattern as `DuckDBWorkerClient`, factored into a shared `IsolatedProcess` helper — see Step 4), stores `preview` JSON and moves state `staged → previewed`.
-
-`PreviewDocument` (contract, also used by the UI in `task09.md`):
-```python
-class SheetPreview(BaseModel):
-    name: str
-    row_count: int
-    columns: list[ColumnPreview]
-    warnings: list[str]
-
-class ColumnPreview(BaseModel):
-    header: str                 # original, exactly as in the file
-    canonical_name: str         # unique SQL-safe identifier
-    inferred_type: str          # logical type
-    override_allowed: bool
-    cached_value: bool
-    warnings: list[str]         # e.g. "leading_zeros_preserved_as_text", "date_format_ambiguous"
-
-class PreviewDocument(BaseModel):
-    import_id: UUID
-    kind: Literal["csv","xlsx"]
-    sheets: list[SheetPreview]
-    duplicate_headers: list[str]      # non-empty → confirm blocked
-    expires_at: datetime
-```
-
-### `ingestion/confirm.py`
-```python
-def confirm_import(scope, import_id, request: ConfirmRequest) -> PublishImportResult
-```
-Order (exact):
-1. Load import for `(workspace_id, owner_user_id)`; absent → `404`; `expired` → `410`.
-2. State `published` → return existing `source_id` (idempotent, `200` semantics).
-3. Re-verify: checksum matches file, expiry not passed, selected sheets ⊆ preview sheets, overrides only on preview columns, no duplicate canonical names after override.
-4. Create source-bound DuckDB file at `{data_root}/{source_id}/data.duckdb`, then worker `materialize` (typed tables, text for leading-zero IDs, DECIMAL for exact decimals).
-5. `catalog_service.refresh` inside the same DB transaction as the `sources` insert; file publication happens **before** the transaction makes the source discoverable (write to temp name, `os.replace` after commit; orphan sweep on startup).
-6. Set import state `published`, `source_id`.
-On any failure: delete the temp file, leave the import in `failed` with `failure_code`, publish nothing.
-
-### `routes/imports.py`
-| Method | Path | Behaviour |
-|---|---|---|
-| POST | `/api/imports` | multipart `file` → `201 {import_id, kind, sheets:[name], expires_at}`; 25 MiB cap; no source created |
-| GET | `/api/imports/{id}` | owner-scoped `PreviewDocument`; `404` otherwise; `410` if expired |
-| POST | `/api/imports/{id}/confirm` | `{selected_sheets:[str], overrides:[{sheet,header,canonical_name,type}], expected_checksum}` → `201 {source_id, catalog_revision, rev}`; `409` on duplicate canonical names; `410` expired |
-
-### `routes/catalog.py`
-| Method | Path | Behaviour |
-|---|---|---|
-| GET | `/api/sources/{id}/catalog` | `q`, `object_kind`, `limit` (≤50), `offset` → `{revision, rev, total, items:[CatalogHit]}`; `404` unauthorised; `409` if no published revision |
-| GET | `/api/catalog/objects/{object_id}` | full describe; `404` if object belongs to another workspace/source |
-
-### `routes/sources.py` additions
-| Method | Path | Behaviour |
-|---|---|---|
-| POST | `/api/sources/oracle` | `{alias, display_name}`; role `owner`/`data_owner`; alias must exist in `config/sources.yaml` with `kind=oracle`; creates source (`connection_ref=alias`, `grant_epoch=1`, grant row for workspace) then calls `CatalogService.refresh`; returns `201 {source_id, rev}`; live failure → source stays inactive, `202` with `refresh_failed`, never a fake catalog |
-| POST | `/api/sources/{id}/refresh` | operator-only; `200 {rev, no_op, object_count}` or `202 {revision_id}` for long refresh; failure preserves current revision |
-
-### `settings.py` additions
-`staging_root: str = "data/staging"`, `data_root: str = "data/sources"`, `import_staging_ttl_seconds: int = 86_400`, `xlsx_max_entries: int = 512`, `xlsx_max_entry_uncompressed_bytes: int = 20_971_520`, `preview_sample_rows: int = 20`, `catalog_search_default_limit: int = 20`, `catalog_search_max_limit: int = 50`, `ingestion_worker_memory_limit: str = "512MB"`, `ingestion_worker_timeout_seconds: int = 60`.
+| Upload > 25 MiB | Streaming stops immediately, partial staging dir deleted, `422 INVALID_ARGS` |
+| Zip bomb / `../` path / symlink / `.xlsm` / encrypted `.xlsx` | Rejected in `archive_guard` with `422 INVALID_ARGS`; zero temp DuckDB files created |
+| Uncached formula in XLSX | Rejected with `422 INVALID_ARGS` naming `sheet` and `cell_ref` only (no formula text) |
+| Duplicate headers or duplicate canonical names on confirm | `409 CONFLICT`, nothing materialized |
+| Foreign user reads or confirms someone else's import | `404 NOT_FOUND` (no existence disclosure) |
+| Expired import preview or confirm | `410 REQUEST_EXPIRED` |
+| Materialization or DB publish failure during confirm | Temp/final DuckDB removed, no `Source` row committed, import marked `failed` |
+| Failed catalog refresh on existing source | Transaction rolled back; previous `current_catalog_revision_id` remains active |
 
 ---
 
-## 6. Backend dataflow
+## 9. Security Considerations
 
-```
-POST /api/imports (multipart)
-  └─ get_scope → ImportStaging.create (stream, 25 MiB cap, sha256, TTL)
-       → imports(state='staged') → 201 {import_id}
-
-GET /api/imports/{id}
-  └─ owner check → IsolatedProcess(ingestion.worker) preview_* 
-       → PreviewDocument stored on imports(preview), state='previewed'
-
-POST /api/imports/{id}/confirm
-  └─ validate state/checksum/expiry/overrides
-       → IsolatedProcess materialize → data/sources/{id}/data.duckdb (temp → replace)
-       → INSERT sources (transaction)
-       → CatalogService.refresh(connector=DuckDBConnector)
-            → discover() → fingerprint → catalog_revisions(candidate)
-            → objects/columns/relationships → publish + sources.current_catalog_revision_id
-       → imports.state='published'
-       → 201 {source_id, catalog_revision, rev}
-
-GET /api/sources/{id}/catalog
-  └─ require_source_access → retrieval.search_objects (ranked, bounded) → JSON
-
-POST /api/sources/{id}/refresh
-  └─ operator role → CatalogService.refresh → no_op | new revision
-```
+- **Opaque staging & data paths:** Client never supplies or receives paths; `staging.py` writes strictly to `{staging_root}/{import_id}/upload.bin` and `confirm.py` writes to `{data_root}/{source_id}/data.duckdb`.
+- **User-only initial grant:** Imported datasets are granted only to `scope.user_id` (`subject_kind='user'`), not workspace-wide.
+- **No formula execution & no log row leaks:** `openpyxl` never evaluates formulas; error messages report sheet/row/column indices only, never cell contents.
+- **Isolation enforcement:** Untrusted upload staging/preview/confirm refuses to run when `can_run_untrusted_duckdb(settings)` is `False`.
 
 ---
 
-## 7. Database impact
+## 10. Testing Requirements
 
-- **M2**: four tables + two `sources` columns (see §5). Previous revisions remain `published` and immutable; only the pointer moves. Deleting a source cascades revisions → objects → columns (relationships first via explicit ordering in the migration).
-- **M3**: `imports` table; `source_id` nullable until published.
-- Atomicity rule: catalog publish and `sources.current_catalog_revision_id` update share one transaction. A failed refresh leaves zero orphan `candidate` rows (rolled back) or, for a long-running refresh that stages in a separate transaction, a `candidate` row that is periodically cleaned (documented sweep).
-- Fresh + upgrade tests required (M1→M2→M3 and downgrade M3→M2→M1).
+### Bite-Sized Implementation & TDD Steps
 
----
+- [ ] **Step 1: Deps + Migration M3 + ORM/Repositories**
+  - Move `openpyxl` to runtime deps, add `python-multipart` in `backend/pyproject.toml`; run `uv lock && uv sync --locked`.
+  - Write failing tests in `backend/tests/test_migrations_m3.py` (`test_m3_upgrade_downgrade_upgrade`, `test_revision_unique_per_source`, `test_delete_source_cascades_catalog`, `test_imports_state_check`).
+  - Implement `0003_m3_catalog_and_imports.py`, update `models.py` and `repositories.py`.
+  - Run `uv run pytest tests/test_migrations.py tests/test_migrations_m3.py -q` → PASS.
+  - Commit: `feat(db): add M3 catalog and imports schema`.
 
-## 8. Neo4j impact
+- [ ] **Step 2: Catalog fingerprint, publish/refresh service & retrieval**
+  - Write failing tests in `backend/tests/catalog/test_catalog_service.py` and `test_retrieval.py`:
+    - `test_identical_discovery_is_noop`
+    - `test_schema_change_publishes_new_revision_and_updates_pointer`
+    - `test_failed_refresh_preserves_previous_revision`
+    - `test_oracle_allowed_schemas_drops_out_of_scope_objects`
+    - `test_search_ranking_quoted_names_and_pagination` (`limit=51` → `422 INVALID_ARGS`; tie-break `qualified_name` asc; `describe_object` returns ordered columns + declared FKs)
+    - `test_catalog_search_executes_zero_data_queries`
+  - Implement `contracts/catalog.py`, `catalog/{fingerprint,service,retrieval}.py`.
+  - Run `uv run pytest tests/catalog/ -q` → PASS.
+  - Commit: `feat(catalog): add versioned catalog publish, refresh and ranked search`.
 
-**None.** Catalog objects and relationships live in PostgreSQL exactly as the plan specifies (“PostgreSQL search first”, no graph database in R1). `relationships` is a relational adjacency table, not a graph store.
+- [ ] **Step 3: Archive guard & upload staging**
+  - Write failing tests in `backend/tests/ingestion/test_archive_guard.py` and `test_staging.py`:
+    - `test_zip_bomb_entry_count_and_uncompressed_caps_rejected`
+    - `test_zip_path_traversal_and_symlink_rejected`
+    - `test_xlsm_zip_and_ole_encrypted_rejected`
+    - `test_streaming_25_mib_cap_deletes_partial_file`
+    - `test_expired_staging_swept_in_bounded_batches`
+  - Implement `contracts/ingestion.py`, `ingestion/archive_guard.py`, `ingestion/staging.py`.
+  - Run `uv run pytest tests/ingestion/test_archive_guard.py tests/ingestion/test_staging.py -q` → PASS.
+  - Commit: `feat(ingestion): add archive security guard and streaming staging`.
 
----
+- [ ] **Step 4: One-shot ingestion worker (`preview` & `materialize`)**
+  - Write failing tests in `backend/tests/ingestion/test_worker_preview_materialize.py`:
+    - `test_csv_fixture_preview_preserves_0001_as_string_and_10_rows`
+    - `test_xlsx_fixture_preview_has_both_sheets_and_literal_sum_text`
+    - `test_xlsx_uncached_formula_rejected_without_leaking_formula`
+    - `test_xlsx_cached_formula_flagged_as_cached_value`
+    - `test_ambiguous_date_kept_as_string_with_warning`
+    - `test_duplicate_headers_flagged_and_materialize_rejects_leading_zero_to_int_override`
+  - Implement `ingestion/worker.py` and `ingestion/runner.py`.
+  - Run `uv run pytest tests/ingestion/test_worker_preview_materialize.py -q` → PASS.
+  - Commit: `feat(ingestion): add one-shot JSON CSV/XLSX preview and DuckDB materialize worker`.
 
-## 9. Frontend impact
-
-**No UI in this task.** The contracts below are frozen here because the import dialog and catalog explorer (`task09.md`) bind to them:
-- `PreviewDocument` / `SheetPreview` / `ColumnPreview` shapes (§5).
-- `GET /api/sources/{id}/catalog` item shape (`CatalogHit`).
-- Error codes surfaced to the dialog: `INVALID_ARGS`, `CONFLICT`, `NOT_FOUND`, `REQUEST_EXPIRED` (410).
-
-No file under `frontend/` changes.
-
----
-
-## 10. API endpoints involved
-
-| Method | Path | Auth | Success | Errors |
-|---|---|---|---|---|
-| POST | `/api/imports` | Bearer + member | `201 {import_id,kind,sheets,expires_at}` | `401`,`413`→`422 INVALID_ARGS` (cap) |
-| GET | `/api/imports/{id}` | Bearer + owner | `200 PreviewDocument` | `404`,`410` |
-| POST | `/api/imports/{id}/confirm` | Bearer + owner | `201 {source_id,catalog_revision,rev}` | `404`,`409`,`410`,`422` |
-| GET | `/api/sources/{id}/catalog` | Bearer + source access | `200 {revision,rev,total,items}` | `404`,`409` |
-| GET | `/api/catalog/objects/{id}` | Bearer + source access | `200 ObjectDescription` | `404` |
-| POST | `/api/sources/oracle` | `owner`/`data_owner` | `201 {source_id,rev}` | `403`,`404`,`422` |
-| POST | `/api/sources/{id}/refresh` | `owner`/`data_owner` | `200 {rev,no_op,object_count}` / `202` | `403`,`404`,`409` |
-
-Note: the 25 MiB cap is a client error (`INVALID_ARGS`, 422) rather than 413, to match the plan’s envelope vocabulary; document this in the OpenAPI description.
-
----
-
-## 11. Implementation plan (small steps)
-
-**Step 1 — M2 migration.**
-- Create `0002_m2_catalog.py`, extend `persistence/models.py`.
-- Verify: up/down/up; `uq(catalog_revisions.source_id, rev)`; deleting a revision cascades; `sources.current_catalog_revision_id` FK exists after `use_alter`.
-
-**Step 2 — Shared frame codec + ingestion worker skeleton.**
-- Create `isolation/protocol.py`; replace `duckdb_worker/protocol.py` with a re-export; add `ingestion/worker.py` with `close` op only; factor `IsolatedProcess` out of `DuckDBWorkerClient`.
-- Verify: `task02` connector tests still pass unchanged; worker starts, answers `close`, exits 0.
-
-**Step 3 — Archive guard.**
-- Create `ingestion/archive_guard.py`; tests for zip bomb, traversal, macro, encrypted, oversized entry.
-- Verify: each case raises `INVALID_ARGS` and leaves no temp file.
-
-**Step 4 — CSV/XLSX preview.**
-- Create `contracts/ingestion.py`, `ingestion/preview.py`, worker `preview_*` ops, type inference (integer/decimal/string/date/timestamp/boolean).
-- Verify: `fixtures/alerts/alerts.csv` → 5 columns, `Alert ID` inferred as **string** because of leading zeros, `row_count=10`; `alerts.xlsx` → sheets `alerts` + `alert_events`; month names/ambiguous dates produce `date_format_ambiguous`; formula-like literal `=SUM(A1:A2)` stays a string and is **not** evaluated.
-
-**Step 5 — Staging + `POST /api/imports`.**
-- Create `ingestion/staging.py`, `routes/imports.py` (create/get), M3 migration.
-- Verify: 25 MiB + 1 byte rejected and file removed; checksum stored; cross-user `GET` → 404; expired → 410 (time-travel via injected clock).
-
-**Step 6 — Catalog fingerprint + publish service.**
-- Create `catalog/{fingerprint,adapters,service}.py`.
-- Verify: two identical `discover()` results → `no_op=True`, one revision total; a column type change → new rev; a comment-only change → `no_op=True`; simulated insert failure → current pointer unchanged.
-
-**Step 7 — Catalog discovery adapter.**
-- Reuse `DuckDBConnector.discover()` delivered in `task02.md` (Step 7 there); add `catalog/adapters.py` (`object_meta_to_rows` / `rows_to_object_meta`) and qualified-name canonicalisation. Do not reimplement discovery.
-- Verify: fixture objects, column order, PK order; `qualified_name` preserves quoted case (e.g., `"Alert ID"`); `rows_to_object_meta(object_meta_to_rows(x)) == x` round-trips for the fixture.
-
-**Step 8 — Confirm + materialize.**
-- Create `ingestion/confirm.py`, worker `materialize` op; wire `POST /api/imports/{id}/confirm`.
-- Verify: CSV confirmed → source + revision published, `SELECT COUNT(*)` = 10; selected-sheet failure publishes nothing (no source row, no DuckDB file); retry returns the same `source_id`; override `Alert ID → string` preserved; override to `integer` rejected because of leading zeros unless named explicitly (documented rule).
-
-**Step 9 — Catalog retrieval + APIs.**
-- Create `catalog/retrieval.py`, `routes/catalog.py`.
-- Verify: E11 “list tables” returns objects without any query execution (assert connector `execute_readonly` call count = 0); ranking ties broken by `qualified_name`; `limit=51` → `INVALID_ARGS`; revoked source → 404; quoted identifiers round-trip.
-
-**Step 10 — Oracle registration/refresh wiring.**
-- Reuse `OracleConnector.discover()` delivered in `task02.md` (Step 8 there, mock-verified); add `allowed_schemas` filtering in `catalog/adapters.py` and the two routes.
-- Verify: non-operator → 403; unknown alias → 422; alias of wrong kind → 422; mocked refresh publishes a revision; objects outside `allowed_schemas` are dropped with a warning; mocked failure leaves `active=false` and no catalog; repeated refresh with identical mock rows → `no_op`.
-
-**Step 11 — Startup sweep + docs.**
-- Orphan temp DuckDB file sweep, expired import sweep on lifespan; document in `README.md`.
-- Verify: a temp file older than the TTL is removed once; sweep is bounded (≤100 rows/tick).
+- [ ] **Step 5: Preview, confirm orchestration & HTTP routes (`/api/imports`, `/api/catalog`, `/api/sources/oracle`)**
+  - Write failing tests in `backend/tests/ingestion/test_imports_api.py` and `backend/tests/catalog/test_catalog_api.py`:
+    - `test_preview_never_creates_source`
+    - `test_confirm_csv_and_xlsx_publish_user_scoped_source_and_catalog` (verify `COUNT(*)` = 10 via `DuckDBConnector`; workspace peer `bob` gets `404` on `GET /api/sources/{id}/catalog`)
+    - `test_confirm_retry_is_idempotent_and_checksum_mismatch_conflicts`
+    - `test_confirm_failure_cleans_temp_duckdb_and_publishes_nothing`
+    - `test_cross_user_import_404_and_expired_import_410`
+    - `test_untrusted_upload_blocked_when_isolation_missing`
+    - `test_oracle_registration_and_refresh_role_gates_with_mock` (`member` → `403`, unknown alias → `422`, mock refresh publishes revision, unreachable mock leaves no active source)
+  - Implement `ingestion/{preview,confirm}.py`, `routes/{imports,catalog}.py`, update `routes/sources.py`, `routes/__init__.py`, `main.py` lifespan sweep.
+  - Run `uv run pytest -q` and `./scripts/ci.ps1` → exit 0.
+  - Commit: `feat(ingestion,catalog): wire preview/confirm, catalog API and Oracle registration`.
 
 ---
 
-## 12. Test plan
+## 11. Acceptance Criteria
 
-| ID | File | Test | Asserts |
-|---|---|---|---|
-| T-01 | `test_migrations_m2_m3.py` | `test_upgrade_downgrade_upgrade` | identical schema snapshot |
-| T-02 | `test_migrations_m2_m3.py` | `test_revision_unique_per_source` | duplicate `rev` rejected |
-| T-03 | `test_migrations_m2_m3.py` | `test_delete_source_cascades_catalog` | no orphan rows |
-| T-04 | `test_fingerprint.py` | `test_identical_objects_no_new_revision` | `no_op=True` |
-| T-05 | `test_fingerprint.py` | `test_comment_only_change_is_noop` | no revision |
-| T-06 | `test_fingerprint.py` | `test_type_or_order_change_new_revision` | `no_op=False` |
-| T-07 | `test_publish.py` | `test_failed_publish_preserves_current` | pointer + row counts unchanged |
-| T-08 | `test_publish.py` | `test_one_current_pointer` | exactly one |
-| T-09 | `test_retrieval.py` | `test_exact_beats_prefix` | ordering stable |
-| T-10 | `test_retrieval.py` | `test_quoted_identifier_preserved` | `"Alert ID"` intact |
-| T-11 | `test_retrieval.py` | `test_pagination_total` | total independent of offset |
-| T-12 | `test_catalog_api.py` | `test_list_tables_no_execution` | connector execute count 0 |
-| T-13 | `test_catalog_api.py` | `test_limit_over_max_422` | `INVALID_ARGS` |
-| T-14 | `test_catalog_api.py` | `test_revoked_source_404` | envelope, no name |
-| T-15 | `test_archive_guard.py` | `test_zip_bomb_rejected` | entry/size caps |
-| T-16 | `test_archive_guard.py` | `test_path_traversal_rejected` | `../` entry |
-| T-17 | `test_archive_guard.py` | `test_encrypted_and_macro_rejected` | OLE magic, `.xlsm` |
-| T-18 | `test_preview.py` | `test_leading_zero_inferred_as_text` | `0001` string, warning |
-| T-19 | `test_preview.py` | `test_uncached_formula_rejected` | `INVALID_ARGS`, no formula text |
-| T-20 | `test_preview.py` | `test_cached_formula_labelled` | `cached_value=True` |
-| T-21 | `test_preview.py` | `test_duplicate_headers_blocked` | `duplicate_headers` non-empty |
-| T-22 | `test_preview.py` | `test_ten_sheet_limit` | 11th sheet rejected |
-| T-23 | `test_confirm.py` | `test_csv_publish` | 10 rows, source+rev |
-| T-24 | `test_confirm.py` | `test_failed_sheet_publishes_nothing` | no source, no file |
-| T-25 | `test_confirm.py` | `test_retry_idempotent` | same `source_id`, one revision |
-| T-26 | `test_confirm.py` | `test_expired_import_410` | no publish |
-| T-27 | `test_imports_api.py` | `test_25_mib_cap` | 422, temp removed |
-| T-28 | `test_imports_api.py` | `test_cross_user_404` | no existence leak |
-| T-29 | `test_oracle_registration.py` | `test_member_cannot_register` | 403 |
-| T-30 | `test_oracle_registration.py` | `test_unknown_alias_422` | alias not echoed |
-| T-31 | `test_oracle_registration.py` | `test_refresh_failure_keeps_previous` | old rev still current |
-
-### Database validation
-- After T-23, query directly: `SELECT count(*) FROM catalog_objects WHERE revision_id = <rev>` = 2 (`alerts`, `alert_events`) and `SELECT count(*) FROM catalog_columns …` = 8 (5 + 3); confirm `sources.catalog_rev` equals `catalog_revisions.rev`.
-- Confirm no `candidate` rows remain after a successful or failed refresh.
-
-### End-to-end (this task)
-1. Upload `fixtures/alerts/alerts.csv` → preview → confirm → `GET /api/sources/{id}/catalog?q=alerts` → 1 hit → `GET /api/catalog/objects/{id}` → 5 columns with logical types.
-2. Repeat confirm → same `source_id`, `rev` unchanged.
-3. Upload `alerts.xlsx` → select `alerts` + `alert_events` → confirm → both discoverable.
-4. Revocation: flip source `active=false` → catalog 404.
-5. Live Oracle: `BLOCKED` unless credentials exist; record separately.
+- `POST /api/imports` → `GET /api/imports/{id}` → `POST /api/imports/{id}/confirm` on `fixtures/alerts/alerts.csv` and `alerts.xlsx` preserves `"0001"` as `string`, creates 10 `alerts` rows (and 5 `alert_events` rows), grants access only to the importing user, and publishes catalog revision 1.
+- `GET /api/sources/{id}/catalog` and `GET /api/catalog/objects/{object_id}` return exact metadata and quoted identifiers (`"Alert ID"`) with zero data queries executed.
+- Failed confirms, oversize uploads, zip bombs, traversal entries, uncached formulas, and duplicate headers fail cleanly without creating a source or leaving staging/DuckDB files behind.
+- Idempotent confirm retry returns the existing source without duplicating rows or sources; foreign users get `404`; expired imports get `410`.
+- Mocked Oracle registration/refresh passes role gates and schema allowlisting; live Oracle gate remains `BLOCKED`.
+- On Windows without POSIX/container isolation, untrusted uploads fail closed with `503 SOURCE_UNAVAILABLE` unless `allow_unisolated_worker=True` in `local`/`test`.
 
 ---
 
-## 13. Logging / debugging notes
+## 12. Implementation Tracker
 
-- `event="import.staged"` `{import_id, size_bytes, checksum_prefix}` (8 chars), no filename.
-- `event="import.previewed"` `{import_id, kind, sheet_count, row_counts}` — never cell values.
-- `event="import.confirmed"` `{import_id, source_id, revision_id, rev, table_count}`.
-- `event="catalog.refresh"` `{source_id, rev, no_op, object_count, duration_ms, error_code}`.
-- `event="catalog.published"` `{source_id, revision_id, fingerprint_prefix}`.
-- Debug: if confirm returns 409, check `preview.duplicate_headers`; if catalog search misses a table, check the fingerprint no-op path first (a stale pointer is more common than a ranking bug).
-
----
-
-## 14. Tracker
-
-Legend — `T1` unit/service, `T2` DB/migration, `T3` API contract, `T4` integration (worker/driver), `T5` end-to-end/manual. `—` = not applicable.
+Legend: `T1` unit/service, `T2` DB/migration, `T3` API contract, `T4` integration/worker, `T5` CI/gate. `[x]` only after verification command passes.
 
 | # | Step | Code | T1 | T2 | T3 | T4 | T5 | Done |
 |---|---|---|---|---|---|---|---|---|
-| 1 | M2 catalog migration | [ ] | — | [ ] | — | — | — | |
-| 2 | Shared frame codec + ingestion worker skeleton | [ ] | [ ] | — | — | [ ] | — | |
-| 3 | Archive/ZIP guard | [ ] | [ ] | — | — | [ ] | — | |
-| 4 | CSV/XLSX preview + type inference | [ ] | [ ] | — | — | [ ] | — | |
-| 5 | Staging + M3 + `POST/GET /api/imports` | [ ] | [ ] | [ ] | [ ] | — | — | |
-| 6 | Fingerprint + catalog publish service | [ ] | [ ] | [ ] | — | — | — | |
-| 7 | DuckDB discovery adapter | [ ] | [ ] | — | — | [ ] | — | |
-| 8 | Confirm + materialize + publish source | [ ] | [ ] | [ ] | [ ] | [ ] | — | |
-| 9 | Retrieval + catalog APIs | [ ] | [ ] | — | [ ] | — | [ ] | |
-| 10 | Oracle discovery + registration/refresh | [ ] | [ ] | — | [ ] | [ ] | — | |
-| 11 | Startup sweeps + docs | [ ] | [ ] | [ ] | — | — | [ ] | |
-
----
-
-## 15. Open questions / risks
-
-| ID | Type | Item | Handling |
-|---|---|---|---|
-| R-01 | Risk | Preview and materialize run in a subprocess that must read the upload; on Windows this cannot be truly isolated. | Same gate as `task02`; staging root is outside the repo data dir and deleted after materialize. |
-| R-02 | Risk | XLSX formula policy: openpyxl cannot distinguish “cached empty” from “no cache”. | Treat `data_only` value `None` with a formula present as **uncached** → reject; document the false-negative case and let the user re-save with values. |
-| R-03 | Risk | Date inference for ambiguous values (`01/02/2026`). | Never guess: infer only ISO-8601 and unambiguous `dd-Mon-yyyy`; otherwise string + `date_format_ambiguous` warning + explicit override. |
-| R-04 | Risk | Materialize could exceed the 100k row cap after overrides. | Re-check row count during materialize; abort with `INVALID_ARGS` before writing any table. |
-| R-05 | Risk | `os.replace` across filesystems (temp on another volume) fails. | Create the temp file in the same directory as the target; assert in T-23. |
-| R-06 | Risk | Comment-only fingerprint no-op may hide a genuinely new comment needed for retrieval. | Accepted for R1: retrieval reads the current revision's comment from the DB, and a separate explicit “refresh comments” action can force a revision later. Document it. |
-| R-07 | Question | Should `alert_events` become a view or a table on import? | Table (immutable snapshot); views only when Oracle discovery reports them. |
-| R-08 | Question | Oracle `ALL_*` visibility vs DBA-approved object list. | Compare discovered objects against a configured allowlist per alias (`allowed_schemas`); extra objects are dropped with a warning, never published. |
-| R-09 | Blocked | Live Oracle catalog readiness (version, composite keys, date binds, decimal fidelity, pool lifecycle). | `BLOCKED` until credentials; never converted to pass. |
-| R-10 | Risk | `imports.preview` JSON could grow with 10 sheets × many columns. | Cap stored preview to `preview_sample_rows` per column and column metadata only; assert payload < 1 MiB in T-21. |
+| 1 | Deps + M3 catalog/imports migration + ORM/repos | [ ] | — | [ ] | — | — | — | |
+| 2 | Catalog fingerprint, publish/refresh, ranked retrieval | [ ] | [ ] | [ ] | — | — | — | |
+| 3 | Archive guard + streaming staging + TTL sweep | [ ] | [ ] | [ ] | — | — | — | |
+| 4 | One-shot ingestion worker (`preview` & `materialize`) | [ ] | [ ] | — | — | [ ] | — | |
+| 5 | Preview/confirm, HTTP routes & startup sweep | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
