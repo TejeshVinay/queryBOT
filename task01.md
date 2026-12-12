@@ -495,10 +495,10 @@ Legend — `T1` unit/service, `T2` DB/migration, `T3` API contract, `T4` integra
 
 | # | Step | Code | T1 | T2 | T3 | T4 | T5 | Done |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Repo init, ignore rules, dev Postgres container | [ ] | — | — | — | — | [ ] | |
-| 2 | Reuse register (`research/reuse-register.md`) | [ ] | — | — | — | [ ] | — | |
-| 3 | ADR-0001 runtime, ADR-0002 persistence layout | [ ] | — | — | — | — | — | |
-| 4 | Oracle probe with BLOCKED path | [ ] | [ ] | — | — | [ ] | — | |
+| 1 | Repo init, ignore rules, dev Postgres container | [x] | — | — | — | — | [x] | [x] |
+| 2 | Reuse register (`research/reuse-register.md`) | [x] | — | — | — | [x] | — | [x] |
+| 3 | ADR-0001 runtime, ADR-0002 persistence layout | [x] | — | — | — | — | — | [x] |
+| 4 | Oracle probe with BLOCKED path | [x] | [x] | — | — | [x] | — | [x] |
 | 5 | Backend scaffold + `/api/healthz` | [ ] | [ ] | — | [ ] | — | — | |
 | 6 | Typed settings + validators | [ ] | [ ] | — | — | — | — | |
 | 7 | JSON logging, request id, error envelope | [ ] | [ ] | — | [ ] | — | — | |
@@ -508,6 +508,10 @@ Legend — `T1` unit/service, `T2` DB/migration, `T3` API contract, `T4` integra
 | 11 | Alert fixtures + independent verifier | [ ] | [ ] | [ ] | — | — | [ ] | |
 | 12 | Frontend scaffold + smoke test + build | [ ] | [ ] | — | — | — | [ ] | |
 | 13 | Local CI scripts + README | [ ] | — | — | — | — | [ ] | |
+
+**Execution notes (environment deviations, recorded as executed):**
+- 2026-12-12 — Docker is not installed on the development host. `docker-compose.dev.yml` is created and validated (YAML parse, `postgres:16` image asserted) but the container could not be started here. The database-health verification for Step 1 was satisfied with `pgserver` 0.1.4 (embedded **PostgreSQL 16.2**, win_amd64 wheel): `select version()` returned `PostgreSQL 16.2 ... x86_64-pc-mingw64`. The Docker path remains documented in `README.md` for hosts that have it.
+- The same embedded server is used by the test suite (`QB_TEST_DATABASE_URL` overrides it), so migration and constraint tests run against real PostgreSQL 16 rather than SQLite.
 
 ---
 
