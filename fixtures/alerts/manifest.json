@@ -1,0 +1,15 @@
+{
+  "csv_sha256": "e3ec08fbc83bc71cb33312b3e74f3e74119a2f7a29dac74921caa9d303d179b9",
+  "expected_sha256": "44f3067afd90cb2c2babe59b912f4aae7c323b832bce4315d0fd6661391a3d4a",
+  "fixture": "querybot-alerts",
+  "fixture_version": 1,
+  "generated_by": "fixtures/alerts/generate.py",
+  "id_column": "text; leading zeros preserved (0001..0010)",
+  "row_counts": {
+    "alert_events": 5,
+    "alerts": 10
+  },
+  "timestamp_format": "ISO-8601 with fixed +05:30 (Asia/Kolkata); store UTC downstream",
+  "xlsx_hash_note": "XLSX zip timestamps are not byte-reproducible; xlsx_logical_sha256 covers logical sheet rows (values only), not file bytes.",
+  "xlsx_logical_sha256": "8d121f36c0b1aaf5bfe94293f896c9e8229950b775cfadd85e1aa87c18353856"
+}

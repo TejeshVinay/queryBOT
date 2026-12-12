@@ -15,8 +15,10 @@ from collections.abc import Iterator
 
 import pytest
 
-from app.db import dispose_engines
+from app.db import dispose_engines, get_engine
+from app.main import create_app
 from app.settings import Settings
+from tests.support import Seed, apply_migrations, seed_identity
 
 # pgserver logs during cleanup; pytest has already closed its capture stream by then.
 # Keep its records out of the test report so a passing run cannot end with a logging error.
@@ -68,3 +70,30 @@ def fresh_db(database_url: str) -> Iterator[str]:
         dispose_engines()
         with psycopg.connect(admin_url, autocommit=True) as connection:
             connection.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@pytest.fixture
+def migrated_url(fresh_db: str) -> str:
+    apply_migrations(fresh_db)
+    return fresh_db
+
+
+@pytest.fixture
+def migrated_settings(migrated_url: str) -> Settings:
+    return Settings(_env_file=None, database_url=migrated_url)
+
+
+@pytest.fixture
+def seed(migrated_settings: Settings) -> Seed:
+    from sqlalchemy.orm import Session
+
+    engine = get_engine(migrated_settings)
+    with Session(bind=engine) as session:
+        seeded = seed_identity(session)
+        session.commit()
+    return seeded
+
+
+@pytest.fixture
+def seeded_app(migrated_settings: Settings, seed: Seed):
+    return create_app(migrated_settings)

@@ -17,6 +17,9 @@ dist/
 playwright-report/
 test-results/
 
+# --- Local agent/plan scratch state ---
+.superpowers/
+
 # --- Local config and secrets ---
 .env
 .env.*

@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import sys
+import time
 import uuid
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -81,8 +82,18 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
         inbound = request.headers.get(REQUEST_ID_HEADER)
         request_id = inbound if inbound and _REQUEST_ID_PATTERN.match(inbound) else uuid.uuid4().hex
         token = request_id_var.set(request_id)
+        started = time.perf_counter()
         try:
             response = await call_next(request)
+            route = request.scope.get("route")
+            log_event(
+                "http.request",
+                method=request.method,
+                path_template=getattr(route, "path", None) or "<unmatched>",
+                status_code=response.status_code,
+                duration_ms=round((time.perf_counter() - started) * 1000, 2),
+                auth_kind=getattr(request.state, "auth_kind", None),
+            )
         finally:
             request_id_var.reset(token)
         response.headers[REQUEST_ID_HEADER] = request_id

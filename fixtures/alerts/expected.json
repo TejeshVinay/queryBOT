@@ -1,0 +1,73 @@
+{
+  "active_statuses": [
+    "OPEN",
+    "IN_PROGRESS"
+  ],
+  "application_note": "Application holds codes A/B/X; join to ALERT_APP.APPLICATIONS (LEFT JOIN) and bucket unmatched codes as Unknown so totals are preserved.",
+  "applications": {
+    "A": "Payments",
+    "B": "Auth"
+  },
+  "contribution_per_app": {
+    "Auth": 1,
+    "Payments": 1,
+    "Unknown": 1
+  },
+  "delta_pct": 100.0,
+  "delta_total": 3,
+  "excluded_from_november": [
+    "0010"
+  ],
+  "fixture": "querybot-alerts",
+  "fixture_version": 1,
+  "november_active": 5,
+  "november_by_app": {
+    "Auth": 2,
+    "Payments": 3,
+    "Unknown": 1
+  },
+  "november_closed": 1,
+  "november_critical": 4,
+  "november_critical_by_app": {
+    "Auth": 1,
+    "Payments": 2,
+    "Unknown": 1
+  },
+  "november_ids": [
+    "0004",
+    "0005",
+    "0006",
+    "0007",
+    "0008",
+    "0009"
+  ],
+  "november_total": 6,
+  "october_by_app": {
+    "Auth": 1,
+    "Payments": 2,
+    "Unknown": 0
+  },
+  "october_ids": [
+    "0001",
+    "0002",
+    "0003"
+  ],
+  "october_total": 3,
+  "periods": {
+    "november": {
+      "end": "2026-12-01T00:00:00+05:30",
+      "start": "2026-11-01T00:00:00+05:30"
+    },
+    "october": {
+      "end": "2026-11-01T00:00:00+05:30",
+      "start": "2026-10-01T00:00:00+05:30"
+    },
+    "semantics": "half-open [start, end_exclusive)",
+    "timezone": "Asia/Kolkata (+05:30)"
+  },
+  "row_counts": {
+    "alert_events": 5,
+    "alerts": 10
+  },
+  "unknown_bucket": "Unknown"
+}

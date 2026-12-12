@@ -1,0 +1,11 @@
+[project]
+name = "querybot-alert-fixtures"
+version = "0.1.0"
+description = "Deterministic QueryBOT alert fixture generator and independent verifier"
+requires-python = ">=3.12"
+dependencies = [
+  "openpyxl>=3.1",
+]
+
+[tool.uv]
+package = false

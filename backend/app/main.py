@@ -14,9 +14,10 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.contracts.errors import AppError, ErrorCode, error_response
-from app.routes import health_router
+from app.routes import health_router, me_router
 from app.settings import Settings, get_settings
 from app.telemetry import RequestIdMiddleware, configure_logging
+from app.auth import build_verifier
 
 API_PREFIX = "/api"
 
@@ -81,9 +82,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="QueryBOT API", version="0.1.0")
     app.state.settings = resolved
+    app.state.verifier = build_verifier(resolved)
 
     app.add_middleware(RequestIdMiddleware)
     app.include_router(health_router, prefix=API_PREFIX)
+    app.include_router(me_router, prefix=API_PREFIX)
 
     app.add_exception_handler(AppError, _app_error_handler)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)

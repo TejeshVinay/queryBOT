@@ -7,26 +7,16 @@ foreign keys and PostgreSQL check-constraint behaviour.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from alembic import command
-from alembic.config import Config
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.persistence.models import Membership, Source, SourceGrant, User, Workspace
+from tests.support import alembic_config
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
 M1_TABLES = {"workspaces", "users", "memberships", "sources", "source_grants"}
-
-
-def alembic_config(url: str) -> Config:
-    config = Config(str(BACKEND_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
-    config.set_main_option("sqlalchemy.url", url)
-    return config
 
 
 def schema_snapshot(url: str) -> dict[str, object]:

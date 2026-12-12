@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import ScalarResult, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.contracts.enums import Role
@@ -58,13 +58,13 @@ class MembershipRepository:
     def list_for_user(
         session: Session, user_id: uuid.UUID
     ) -> list[tuple[Membership, Workspace]]:
-        rows: ScalarResult = session.scalars(
+        rows = session.execute(
             select(Membership, Workspace)
             .join(Workspace, Workspace.id == Membership.workspace_id)
             .where(Membership.user_id == user_id)
             .order_by(Workspace.created_at, Workspace.id)
-        )
-        return [(row[0], row[1]) for row in rows.all()]  # type: ignore[union-attr]
+        ).all()
+        return [(row[0], row[1]) for row in rows]
 
     @staticmethod
     def get_role(session: Session, workspace_id: uuid.UUID, user_id: uuid.UUID) -> Role | None:

@@ -504,14 +504,15 @@ Legend — `T1` unit/service, `T2` DB/migration, `T3` API contract, `T4` integra
 | 7 | JSON logging, request id, error envelope | [x] | [x] | — | [x] | — | — | [x] |
 | 8 | DB session/transaction + `/api/readyz` | [x] | [x] | [x] | [x] | — | — | [x] |
 | 9 | Alembic + migration M1 | [x] | — | [x] | — | — | — | [x] |
-| 10 | Auth, `RequestScope`, scope guards, `/api/me` | [ ] | [ ] | [ ] | [ ] | — | — | |
-| 11 | Alert fixtures + independent verifier | [ ] | [ ] | [ ] | — | — | [ ] | |
+| 10 | Auth, `RequestScope`, scope guards, `/api/me` | [x] | [x] | [x] | [x] | — | — | [x] |
+| 11 | Alert fixtures + independent verifier | [x] | [x] | [x] | — | — | [x] | [x] |
 | 12 | Frontend scaffold + smoke test + build | [ ] | [ ] | — | — | — | [ ] | |
 | 13 | Local CI scripts + README | [ ] | — | — | — | — | [ ] | |
 
 **Execution notes (environment deviations, recorded as executed):**
 - 2026-12-12 — Docker is not installed on the development host. `docker-compose.dev.yml` is created and validated (YAML parse, `postgres:16` image asserted) but the container could not be started here. The database-health verification for Step 1 was satisfied with `pgserver` 0.1.4 (embedded **PostgreSQL 16.2**, win_amd64 wheel): `select version()` returned `PostgreSQL 16.2 ... x86_64-pc-mingw64`. The Docker path remains documented in `README.md` for hosts that have it.
 - The same embedded server is used by the test suite (`QB_TEST_DATABASE_URL` overrides it), so migration and constraint tests run against real PostgreSQL 16 rather than SQLite.
+- 2026-12-12 — The alert `Application` column stores the plan's codes `A`/`B`/`X`. `expected.json` carries the `A→Payments`, `B→Auth` mapping and the `Unknown` bucket so the stored fixture keeps the plan's LEFT JOIN/unknown-bucket semantics (`X` has no lookup row in `oracle_setup.sql`). Consumers that only read the CSV must apply that mapping; the file is not self-describing about display names.
 
 ---
 
