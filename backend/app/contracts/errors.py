@@ -19,6 +19,13 @@ class ErrorCode(StrEnum):
     AMBIGUOUS = "AMBIGUOUS"
     STALE_CATALOG = "STALE_CATALOG"
     INTERNAL = "INTERNAL"
+    SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
+    SQL_POLICY = "SQL_POLICY"
+    SQL_SYNTAX = "SQL_SYNTAX"
+    SQL_TIMEOUT = "SQL_TIMEOUT"
+    QUERY_CAP = "QUERY_CAP"
+    CANCELLED = "CANCELLED"
+    RATE_LIMITED = "RATE_LIMITED"
 
 
 DEFAULT_STATUS: dict[ErrorCode, int] = {
@@ -30,6 +37,13 @@ DEFAULT_STATUS: dict[ErrorCode, int] = {
     ErrorCode.AMBIGUOUS: 409,
     ErrorCode.STALE_CATALOG: 409,
     ErrorCode.INTERNAL: 500,
+    ErrorCode.SOURCE_UNAVAILABLE: 503,
+    ErrorCode.SQL_POLICY: 422,
+    ErrorCode.SQL_SYNTAX: 422,
+    ErrorCode.SQL_TIMEOUT: 504,
+    ErrorCode.QUERY_CAP: 422,
+    ErrorCode.CANCELLED: 409,
+    ErrorCode.RATE_LIMITED: 429,
 }
 
 

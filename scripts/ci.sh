@@ -10,6 +10,13 @@ step() {
     printf '\n=== %s ===\n' "$1"
 }
 
+if [[ "${QB_AUDIT_DEPENDENCIES:-0}" == "1" ]]; then
+    step "backend: dependency audit"
+    (cd "$root/backend" && uv audit --locked)
+    step "frontend: dependency audit"
+    (cd "$root/frontend" && npm audit)
+fi
+
 step "backend: uv sync --locked + pytest"
 (
     cd "$root/backend"

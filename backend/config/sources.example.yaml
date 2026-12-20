@@ -1,0 +1,17 @@
+# Server-managed local fixture aliases. Keep the real sources.yaml private.
+sources:
+  CHINOOK:
+    kind: sqlite
+    fixture_only: true
+    database_path: "/absolute/path/to/Chinook.sqlite"
+  ORACLE_TEST:
+    kind: oracle
+    fixture_only: true
+    dsn: "host.example/TESTSERVICE"
+    user: "QUERYBOT_FIXTURE_READER"
+    password_env: "QB_ORACLE_FIXTURE_PASSWORD"
+    allowed_schemas: ["FIXTURE_APP"]
+    current_schema: "FIXTURE_APP"
+    session_timezone: "UTC"
+    query_enabled: false
+    # Alternatively omit dsn and set host, port, and either service_name or sid.

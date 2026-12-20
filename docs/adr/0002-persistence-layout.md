@@ -34,6 +34,14 @@ written, because every later migration depends on it.
 - If the project later adopts a different ORM or splits storage into a package, the move is
   mechanical: `app.persistence` is imported by services and tests only.
 
+## Implementation amendment, 2026-12-17
+
+`app.persistence` contains ORM models and shared scoped queries. The active
+model adapters, tool registry and context assembly live under `app.agent`.
+Domain services own source, catalog, grouping, document and result
+authorization. API handlers coordinate transactions through the common
+database helper, with scoped reads for their response models.
+
 ## What would reopen this decision
 
 - A second data store (e.g. object storage for results) needing a first-class package.

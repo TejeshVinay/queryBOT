@@ -1,0 +1,33 @@
+services:
+  migrate:
+    image: ${QUERYBOT_IMAGE:?Set QUERYBOT_IMAGE to the approved QueryBOT image digest}
+    environment: &querybot_environment
+      QB_ENV: staging
+      QB_FIXTURE_AUTH_ENABLED: "false"
+      QB_DATABASE_URL: ${QB_DATABASE_URL:?Set the staging PostgreSQL connection at deployment}
+      QB_OIDC_ISSUER: ${QB_OIDC_ISSUER:?Set the staging issuer}
+      QB_OIDC_AUDIENCE: ${QB_OIDC_AUDIENCE:?Set the staging audience}
+      QB_OIDC_JWKS_URL: ${QB_OIDC_JWKS_URL:?Set the staging key set URL}
+    command: [".venv/bin/alembic", "upgrade", "head"]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
+  querybot:
+    image: ${QUERYBOT_IMAGE:?Set QUERYBOT_IMAGE to the approved QueryBOT image digest}
+    environment: *querybot_environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:8000:8000"]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", ".venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/readyz', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3

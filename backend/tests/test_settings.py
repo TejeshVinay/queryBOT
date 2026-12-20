@@ -46,6 +46,16 @@ def test_local_defaults_load():
     assert settings.is_local is True
 
 
+def test_openrouter_dotenv_configuration_loads_without_exposing_key(tmp_path):
+    env_file = tmp_path / '.env'
+    env_file.write_text('OPENROUTER_API_KEY=test-secret\nOPENROUTER_MODEL=test/model\nOPENROUTER_TEMPERATURE=0.2\n')
+    settings = Settings(_env_file=env_file)
+    assert settings.openrouter_model == 'test/model'
+    assert settings.openrouter_temperature == 0.2
+    assert settings.openrouter_api_key.get_secret_value() == 'test-secret'
+    assert 'test-secret' not in repr(settings)
+
+
 def test_all_plan_limits_present():
     settings = make()
     for name, expected in PLAN_LIMITS.items():

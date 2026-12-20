@@ -97,4 +97,6 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
         finally:
             request_id_var.reset(token)
         response.headers[REQUEST_ID_HEADER] = request_id
+        if request.url.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")
         return response

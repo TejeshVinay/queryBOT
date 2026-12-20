@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 from alembic import command
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -257,3 +257,72 @@ def test_source_kind_check(migrated_db: str):
         with pytest.raises(IntegrityError):
             session.commit()
         session.rollback()
+
+
+def test_m2_rejects_invalid_subjects_and_duplicate_workspace_grants(migrated_db: str):
+    with session_for(migrated_db) as session:
+        workspace = Workspace(name="W")
+        user = User(issuer="iss", subject="nonmember")
+        session.add_all([workspace, user])
+        session.commit()
+        source = Source(workspace_id=workspace.id, kind="duckdb", alias="S", connection_ref="S")
+        session.add(source)
+        session.commit()
+        for kind, subject in [("user", None), ("workspace", user.id), ("user", user.id)]:
+            session.add(SourceGrant(source_id=source.id, workspace_id=workspace.id,
+                                    subject_kind=kind, subject_id=subject, grant_epoch=1))
+            with pytest.raises(IntegrityError):
+                session.commit()
+            session.rollback()
+        session.add(SourceGrant(source_id=source.id, workspace_id=workspace.id,
+                                subject_kind="workspace", grant_epoch=1))
+        session.commit()
+        session.add(SourceGrant(source_id=source.id, workspace_id=workspace.id,
+                                subject_kind="workspace", grant_epoch=1))
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+
+
+def test_m2_deduplicates_existing_workspace_grants(fresh_db: str):
+    import uuid
+
+    config = alembic_config(fresh_db)
+    command.upgrade(config, "0001_m1_identity_source")
+    engine = create_engine(fresh_db)
+    workspace, source = uuid.uuid4(), uuid.uuid4()
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO workspaces (id, name) VALUES (:id, 'W')"), {"id": workspace})
+        conn.execute(text("INSERT INTO sources (id, workspace_id, kind, alias, connection_ref) "
+                          "VALUES (:id, :workspace, 'duckdb', 'S', 'S')"),
+                     {"id": source, "workspace": workspace})
+        for _ in range(2):
+            conn.execute(text("INSERT INTO source_grants (id, source_id, workspace_id, subject_kind, grant_epoch) "
+                              "VALUES (:id, :source, :workspace, 'workspace', 1)"),
+                         {"id": uuid.uuid4(), "source": source, "workspace": workspace})
+    command.upgrade(config, "head")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM source_grants")).scalar_one() == 1
+    engine.dispose()
+
+
+def test_m2_fails_on_existing_invalid_subject(fresh_db: str):
+    import uuid
+
+    config = alembic_config(fresh_db)
+    command.upgrade(config, "0001_m1_identity_source")
+    engine = create_engine(fresh_db)
+    workspace, source = uuid.uuid4(), uuid.uuid4()
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO workspaces (id, name) VALUES (:id, 'W')"), {"id": workspace})
+        conn.execute(text("INSERT INTO sources (id, workspace_id, kind, alias, connection_ref) "
+                          "VALUES (:id, :workspace, 'duckdb', 'S', 'S')"),
+                     {"id": source, "workspace": workspace})
+        conn.execute(text("INSERT INTO source_grants (id, source_id, workspace_id, subject_kind, grant_epoch) "
+                          "VALUES (:id, :source, :workspace, 'user', 1)"),
+                     {"id": uuid.uuid4(), "source": source, "workspace": workspace})
+    with pytest.raises(RuntimeError, match="invalid subjects or missing memberships"):
+        command.upgrade(config, "head")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM source_grants")).scalar_one() == 1
+    engine.dispose()

@@ -19,7 +19,7 @@ reused, under what conditions, and what has not been verified.
 
 | Candidate | Pinned revision | Licence observed | Decision | Evidence actually gathered | Gate / condition |
 |---|---|---|---|---|---|
-| DB-GPT | **NOT PINNED** | Root MIT (displayed) | `reference` | Master plan §2 summarises published agent/data-source docs (profile, memory, planning, action; Oracle and Excel chat described separately). Not cloned; no connector inspected. | Pin a SHA and inspect the Oracle connector and grants path before any helper is considered. No full fork. Experiment: **NOT RUN**. |
+| DB-GPT | Local HEAD `5923287d890b9e08ad26ce4ca537c77112293fb5`; individual working-tree hashes recorded | Root MIT | `adapt` for identified runtime helpers and `reference` for connector and architecture patterns | Inspected the local migration blueprint and donor files. QueryBOT adapts context estimation, progressive skill loading and streamed native tool fragments. The application uses its existing scope, connectors and PostgreSQL repositories. | Exact file hashes, adaptations and focused validation are in the [source migration map](querybot-migration-map.md). End-to-end execution of the full donor remains **NOT RUN**. |
 | Databao Agent | **NOT PINNED** | Additional terms stated in `LICENSE.md` (displayed) | `reference` | Published README/pyproject describe conversational analysis, multiple providers, LangGraph + DuckDB. Not cloned. | Licence terms review required before copying anything. Oracle support and isolation **unverified**. Experiment: **BLOCKED** (licence). |
 | LibreChat | **NOT PINNED** | Root MIT (displayed) | `reference` | Plan records streaming tool-call projection and the documented caution that it is not durable replay. No code integrated. | Only isolated MIT UI/event-normalisation patterns, after accessibility and SSE replay proof. No Node/Mongo backend. Experiment: **NOT RUN**. |
 | Wren AI | **NOT PINNED** | Multiple licences; per-component review required | `reference` | Architecture described as MDL + context retrieval + planning/execution separation; Oracle guide states 23ai+. | Must not impose a 23ai requirement. Read per-component licence before reuse. Experiment: **NOT RUN**. |
@@ -44,10 +44,28 @@ reused, under what conditions, and what has not been verified.
 - Rows marked MIT reflect the displayed root or package licence only. Dependency and file-specific
   terms were not audited; that audit is a prerequisite for `adopt`/`adapt`.
 - Databao's additional terms are the reason its decision cannot exceed `reference` at this stage.
-- No external code exists in this repository, so there is nothing to notice or attribute yet.
+- Attribution for adapted DB-GPT code is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Change log
 
 | Date | Change |
 |---|---|
 | 2026-12-12 | Register opened; all candidates reviewed at public-documentation level only. |
+| 2026-12-16 | Inspected local DB-GPT HEAD `5923287d890b9e08ad26ce4ca537c77112293fb5` with existing local modifications; static references below. No source copied and no DB-GPT runtime experiment performed. |
+| 2026-12-17 | Recorded the selective adaptations and ported behavior in the migration map. Validated QueryBOT with native live OpenRouter tool calls, fixture SQL, durable replay and the browser workflow. |
+
+## Initial local DB-GPT source assessment
+
+The working tree contains pre-existing changes to all of the following files;
+HEAD is not an exact identifier for their inspected contents. Capture file diffs
+or hashes before any migration. The repository root MIT license requires the
+copyright and permission notice; audit individual files and dependencies before
+copying. These entries are references, not adoption approvals.
+
+| Capability and source symbol | Dependency chain observed | QueryBOT target / decision | Validation |
+|---|---|---|---|
+| `packages/dbgpt-core/src/dbgpt/agent/expand/tool_calling_agent.py`: `NativeToolCallAction`, `ToolCallingReActAgent` | `ReActAgent`, `ParallelToolAction`, `run_tools_batch`, `ToolCallSpec`, agent messages, tool packs, parser and configuration | No runtime exists yet; trace and evaluate extracting the complete loop rather than copying a single class | Static inspection only; no code migrated |
+| `packages/dbgpt-app/src/dbgpt_app/openapi/api_v1/agentic_data_api.py`: ReAct orchestration | Factory-built SQL/skill/knowledge tools, async stream queue, connector, `GptsMemory` and agent memory; also application-specific dashboard/report services | Reference orchestration boundaries; do not migrate the whole module | Static inspection only |
+| `packages/dbgpt-app/src/dbgpt_app/openapi/api_v1/tools/sql_query.py`: `make_sql_query` | DB-GPT `@tool`, RDBMS connector, query artifact and SQL read-only modules, execution capture | Evaluate as a functional unit against existing QueryBOT scope/connector contracts; cannot use directly without adapting authorization | Static inspection only |
+| `packages/dbgpt-ext/src/dbgpt_ext/datasource/rdbms/conn_sqlite.py`: `SQLiteConnector` | SQLAlchemy, DB-GPT RDBMS base, flow registration, parameter and i18n modules | `backend/app/sqlite_readonly.py` is an internal, unintegrated reference-based experiment; eventual connector must share the registry and enforce scope | 8 local focused tests; no claim of full connector safety |
+| `packages/dbgpt-app/src/dbgpt_app/openapi/api_v1/tools/sql_read_only.py`: `read_only_sql` | sqlparse | Reference only; current SQLite authorizer is not a general SQL policy | Static inspection and SQLite tests only |

@@ -12,10 +12,19 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.staticfiles import StaticFiles
 
 from app.auth import build_verifier
 from app.contracts.errors import AppError, ErrorCode, error_response
 from app.routes import health_router, me_router
+from app.routes.sources import router as sources_router
+from app.routes.conversations import router as conversations_router
+from app.routes.artifacts import router as artifacts_router
+from app.routes.rule_imports import router as rule_imports_router
+from app.routes.grouping import router as grouping_router
+from app.routes.datasets import router as datasets_router
+from app.routes.reports import router as reports_router
+from app.routes.business_documents import router as business_documents_router
 from app.settings import Settings, get_settings
 from app.telemetry import RequestIdMiddleware, configure_logging
 
@@ -72,7 +81,6 @@ async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSON
     path_template = getattr(route, "path", None) or "<unmatched>"
     _LOGGER.error(
         "unhandled_error",
-        exc_info=exc,
         extra={
             "fields": {"path_template": path_template, "error_type": type(exc).__name__}
         },
@@ -91,11 +99,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestIdMiddleware)
     app.include_router(health_router, prefix=API_PREFIX)
     app.include_router(me_router, prefix=API_PREFIX)
+    app.include_router(sources_router, prefix=API_PREFIX)
+    app.include_router(conversations_router, prefix=API_PREFIX)
+    app.include_router(artifacts_router, prefix=API_PREFIX)
+    app.include_router(rule_imports_router, prefix=API_PREFIX)
+    app.include_router(grouping_router, prefix=API_PREFIX)
+    app.include_router(datasets_router, prefix=API_PREFIX)
+    app.include_router(reports_router, prefix=API_PREFIX)
+    app.include_router(business_documents_router, prefix=API_PREFIX)
 
     app.add_exception_handler(AppError, _app_error_handler)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
     app.add_exception_handler(Exception, _unhandled_exception_handler)
+    if resolved.frontend_dist:
+        app.mount("/", StaticFiles(directory=resolved.frontend_dist, html=True), name="frontend")
     return app
 
 

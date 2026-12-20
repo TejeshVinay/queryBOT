@@ -41,6 +41,10 @@ function Invoke-Checked {
 
 Push-Location $root
 try {
+    if ($env:QB_AUDIT_DEPENDENCIES -eq "1") {
+        Invoke-Checked "backend: dependency audit" (Join-Path $root "backend") { uv audit --locked }
+        Invoke-Checked "frontend: dependency audit" (Join-Path $root "frontend") { npm audit }
+    }
     Invoke-Checked "backend: uv sync --locked + pytest" (Join-Path $root "backend") {
         uv sync --locked
         if ($LASTEXITCODE -ne 0) { return }

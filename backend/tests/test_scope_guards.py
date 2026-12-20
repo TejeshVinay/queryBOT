@@ -32,6 +32,17 @@ from app.settings import Settings
 from tests.support import Seed, fixture_token
 
 
+def test_source_repository_rejects_user_without_workspace_membership(migrated_settings, seed):
+    with Session(bind=get_engine(migrated_settings)) as session:
+        assert SourceRepository.get_authorized(
+            session, workspace_id=seed.workspace_a, user_id=uuid.uuid4(),
+            source_id=seed.source_active,
+        ) is None
+        assert SourceRepository.list_authorized(
+            session, workspace_id=seed.workspace_a, user_id=uuid.uuid4(),
+        ) == []
+
+
 def client(app) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 

@@ -6,8 +6,6 @@ The readiness body deliberately contains no connection details.
 
 from __future__ import annotations
 
-import os
-
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
@@ -19,11 +17,11 @@ router = APIRouter(tags=["health"])
 
 
 def worker_isolated(settings: Settings) -> bool:
-    """True when the host can enforce the worker isolation required by the plan.
+    """Fail closed until an actual sandbox has been implemented and verified.
 
-    ``task02`` replaces this with the full policy check (rlimits + startup refusal).
+    POSIX and resource limits alone do not prevent filesystem or network access.
     """
-    return os.name == "posix" and not settings.allow_unisolated_worker
+    return False
 
 
 @router.get("/healthz")

@@ -15,6 +15,7 @@ class Role(StrEnum):
 class SourceKind(StrEnum):
     ORACLE = "oracle"
     DUCKDB = "duckdb"
+    SQLITE = "sqlite"
 
 
 class AuthKind(StrEnum):

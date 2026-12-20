@@ -54,6 +54,20 @@ here as an amendment.
 - Provider portability is unaffected: adapters normalise to our decision contract regardless of
   the runtime.
 
+## Implementation amendment, 2026-12-17
+
+The canonical persisted records are `conversations`, `conversation_messages`,
+`investigation_runs`, `investigation_events`, `query_artifacts`, and
+`analysis_artifacts`. The coordinator commits results and the terminal event
+together. The gateway normalizes native provider replies as `ModelResponse`
+and `ToolCall`. The tool registry validates requests and enforces scope before
+execution. A saved objective can be retried under current grants after an
+interruption. Within-turn provider work remains bounded by its run deadline.
+
+DB-GPT's context estimator, skill loader and streamed tool-fragment handling
+are adapted in QueryBOT's runtime. The source hashes and attribution are
+recorded in [the migration map](../../research/querybot-migration-map.md).
+
 ## What would reopen this decision
 
 - `EXP-05` demonstrating lower defect rate or materially less integration code with LangGraph.

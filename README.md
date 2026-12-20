@@ -1,22 +1,21 @@
 # QueryBOT
 
-A model-independent conversational analyst for structured data. Users connect an authorized
-Oracle schema or import CSV/XLSX, then work in a chat session where the agent discovers the
-catalog, writes safe SQL, verifies its claims and returns inspectable, downloadable results.
+A model-independent conversational analyst for structured data. The local build
+supports authenticated investigations over trusted SQLite and DuckDB fixtures,
+and an Excel-based workflow for drafting and reviewing deterministic grouping rules.
 
-The authoritative specification is [`QueryBOT_MVP_Implementation_Plan.md`](QueryBOT_MVP_Implementation_Plan.md)
-(v4.0, six-phase MVP delivery plan). Superseded v3.0 planning documents are kept under
-[`archive/`](archive/). Work is executed from the numbered task files in the repository root
-(`task01.md`, `task02.md`, …). Each task file carries its own tracker; a step is only marked
-done when its verification passes.
+The supplied QueryBOT Comprehensive Implementation Plan (M00–M13) governs the
+active roadmap. The implementation checkpoint describes completed work and
+open acceptance gates. Earlier plans, numbered tasks, and ADRs are historical
+references. [Implementation checkpoint](docs/sqlite-slice-next-steps.md)
 
 ## Repository layout
 
 ```
 backend/            FastAPI application, Alembic migrations, pytest suite
-frontend/           React + TypeScript + Vite shell
+frontend/           React investigation and grouping interfaces
 fixtures/           Deterministic, independently verified test data
-research/           Phase 00 reuse register (no copied code)
+research/           DB-GPT investigation and source provenance
 docs/adr/           Architecture decision records
 tools/oracle_probe/ Standalone Oracle feasibility probe (no writes)
 scripts/            Local CI
@@ -27,40 +26,150 @@ docker-compose.dev.yml
 ## Prerequisites
 
 - Python 3.12 (managed with [uv](https://docs.astral.sh/uv/))
-- Node 22+ and npm
+- Node 22.12+, 24, or 26+ and npm
 - PostgreSQL 16 — **either** Docker (`docker-compose.dev.yml`) **or** the embedded
   `pgserver` wheel used by the test suite (no admin rights required)
 - Oracle client is **not** required for development; live Oracle work is gated behind
   explicit credentials
 
-## Quick start
+## Quick start (local development)
+
+### 1. Configure the app and start PostgreSQL
+
+Run from the repository root in PowerShell:
 
 ```powershell
-# 1. Configuration
-Copy-Item .env.example .env
-
-# 2a. PostgreSQL via Docker
-docker compose -f docker-compose.dev.yml up -d
-
-# 2b. ...or embedded PostgreSQL 16.2 (no Docker, no admin)
-#     Prints a URL such as postgresql://postgres:@127.0.0.1:PORT/postgres and keeps
-#     running until Ctrl+C. Set QB_DATABASE_URL to the printed postgresql+psycopg:// URL.
-cd backend
-uv run python scripts/dev_pg.py
-
-# 3. Backend
-uv sync --locked
-uv run alembic upgrade head
-uv run uvicorn app.main:app --reload --port 8000
-
-# 4. Frontend (separate shell)
-cd frontend
-npm ci
-npm run dev
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose -f docker-compose.dev.yml up -d --wait
 ```
 
-Health checks: `GET /api/healthz` (liveness, no database) and `GET /api/readyz`
-(database + worker isolation).
+For live chat, set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` in the root `.env`
+to your key and a model that supports tool calling. These are **backend settings**;
+do not paste your OpenRouter key into the UI or commit `.env`. Keep `QB_ENV=local`
+and `QB_FIXTURE_AUTH_ENABLED=true` for the local demo.
+
+**Without Docker:** Instead of `docker compose`, run the commands below in a
+separate terminal from the repository root. Leave it running and copy the
+printed `QB_DATABASE_URL=postgresql+psycopg://…` line into the root `.env`, replacing
+the previous `QB_DATABASE_URL`. Use the same URL for migrations and the backend.
+
+```powershell
+cd backend
+uv sync --locked
+uv run python scripts/dev_pg.py
+```
+
+### 2. Start the backend
+
+In a backend terminal opened at the repository root:
+
+```powershell
+cd backend
+uv sync --locked
+uv run alembic upgrade head
+uv run python -m scripts.run_local
+```
+
+The launcher creates or reuses the demo workspace, registers the bundled Chinook
+database read-only, and listens on `127.0.0.1:8000`. Keep this terminal running.
+Use this mode only on your own machine; it uses a development identity.
+
+### 3. Start the frontend
+
+In another terminal opened at the repository root:
+
+```powershell
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1
+```
+
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The development UI opens
+the demo workspace automatically: **no access token or workspace ID to enter**.
+Select **Chinook** and try “How many artists are in Chinook? Verify with SQL.”
+Vite proxies `/api` to port 8000. Open [healthz](http://127.0.0.1:8000/api/healthz)
+for liveness or [readyz](http://127.0.0.1:8000/api/readyz) for database and worker readiness.
+
+The automatic demo connection applies only to the Vite development UI on a
+loopback address. Deployed builds still require an access token from the
+configured OpenID Connect (OIDC) provider and a workspace UUID if the account
+belongs to multiple workspaces.
+
+### Optional: register the alert fixture
+
+From `backend`, use the workspace and **owner user ID** printed by the launcher
+(replace the example strings with those UUIDs):
+
+```powershell
+$workspaceId = 'your-workspace-uuid'
+$ownerId = 'your-owner-user-uuid'
+uv run python -m scripts.register_alerts_fixture --workspace $workspaceId --user $ownerId --format csv
+```
+
+Reload the UI to refresh the source list. Fixture questions can discover
+schema, run bounded read-only queries, and save results for CSV or Excel export.
+Use **Business glossary** to review published
+definitions for a source and **Business documents** to publish source-scoped
+reference material. Use **Grouping workbooks** to import a provisional
+configuration. The same chat can interpret a rule and propose a draft for the
+**Grouping workbench**. Choose `--format xlsx` to use the bundled synthetic
+Excel alert data in DuckDB, or download an example grouping configuration in
+the workbook view. Data owners can validate and approve exact, fixed-window,
+threshold, and explicit transitive text rules. A rule can group by fields from
+a reviewed single-match lookup. Workspace owners can assign distinct reviewers
+and approvers per source, with explicit submission and optional separation of
+duties. The workbench preserves original and reviewed memberships, coverage,
+unmatched records and review history.
+
+Save a result as a private report to refresh its SQL under current source
+permissions. Add saved reports to dashboards and export their data and charts.
+
+Investigations interrupted before commit can be retried from their conversation.
+Saved query evidence and eligible analysis outputs remain scoped to the owning
+user, the current datasource grant and the evidence lifetime. Run
+`uv run python -m scripts.cleanup_expired_results --apply` in the backend
+to remove one bounded batch of expired results and retry objectives.
+
+## What PostgreSQL stores
+
+PostgreSQL is QueryBOT's **application database**, separate from the data sources
+the agent analyzes. It stores:
+
+- Users, workspaces, memberships, data-source registrations, and access grants.
+- Chat history, investigation runs and activity, and saved query results and analysis evidence.
+- Searchable schema metadata, glossary entries, business documents, and notes.
+- Saved reports and dashboards, grouping rules, and review decisions.
+- Uploaded dataset metadata; the analytical tables themselves live in DuckDB files.
+
+Chinook's original tables stay in `fixtures/chinook/Chinook.sqlite` and are read
+in place. PostgreSQL can hold copies of returned rows as saved evidence, but
+registering a source does not copy its entire database. The OpenRouter key is
+backend configuration, not part of the PostgreSQL data model.
+
+Live Oracle and AIaaS acceptance and real container isolation are separate
+deployment gates. The Windows local build keeps production sources and
+untrusted execution disabled. On a POSIX host with the approved local Docker
+runtime, configure `QB_PYTHON_SANDBOX_IMAGE` to a Docker image pinned by digest.
+The image needs Python at `/usr/local/bin/python` and `openpyxl` and `defusedxml`
+for Excel file imports. **Analytical files** stages a private DuckDB table
+called `data` after the parser passes an isolation probe. The default
+upload limit is 25 MiB and the worker JSON output limit is 16 MiB. Cells are stored
+as text so values such as `0001` remain intact. Saved Python analysis can export JSON.
+[Implementation checkpoint](docs/sqlite-slice-next-steps.md)
+
+Build the local worker on the approved POSIX Docker host from `backend` with
+`docker build -f sandbox.Dockerfile --build-arg BASE_IMAGE=<approved-python-image@sha256:digest> -t querybot-sandbox .`.
+Set `QB_PYTHON_SANDBOX_IMAGE` to the built image ID reported by
+`docker image inspect --format '{{.Id}}' querybot-sandbox`.
+Use that ID with `QB_TEST_SANDBOX_IMAGE` and `QB_TEST_XLSX_SANDBOX_IMAGE` for the
+real-container tests in `tests/test_python_sandbox.py` and `tests/test_managed_datasets.py`.
+
+The root Dockerfile packages the backend and built frontend on one origin.
+Build it with approved digest-pinned values for `NODE_IMAGE`, `PYTHON_IMAGE`,
+and `UV_IMAGE`. The [staging manifest](deploy/compose.yml) runs migrations before
+startup, requires operator-supplied PostgreSQL and OIDC configuration, and
+publishes on loopback. Staging stays unready until the production datasource
+isolation gate has been verified.
 
 ## Tests
 
@@ -69,6 +178,16 @@ Health checks: `GET /api/healthz` (liveness, no database) and `GET /api/readyz`
 cd backend
 uv sync --locked
 uv run pytest -q
+
+# Opt-in live OpenRouter investigation against the public Chinook fixture
+$env:QB_RUN_LIVE_CHINOOK = '1'
+uv run pytest tests/test_live_chinook.py -q
+Remove-Item Env:QB_RUN_LIVE_CHINOOK
+
+# Opt-in alert analysis against the bundled synthetic workbook
+$env:QB_RUN_LIVE_ALERTS = '1'
+uv run pytest tests/test_live_alerts.py -q
+Remove-Item Env:QB_RUN_LIVE_ALERTS
 
 # Frontend
 cd frontend
@@ -86,6 +205,12 @@ session-scoped embedded server (`pgserver`, PostgreSQL 16.2) and creates disposa
 databases per test. Tests that need a capability the host cannot provide (POSIX process
 isolation on Windows, live Oracle) are reported as `SKIPPED` or `BLOCKED` — never as passed.
 
+To run the browser acceptance test, build the frontend first and make the
+Playwright module and a Chromium installation available. Set
+`QB_RUN_BROWSER_FLOW=1` and run `uv run pytest tests/test_backend_startup.py -q`
+from `backend`. `QB_PLAYWRIGHT_MODULE` and `QB_CHROMIUM_EXECUTABLE` can identify
+existing installations. The test uses local fixture data and a scripted model.
+
 ## Local CI
 
 `scripts/ci.ps1` (Windows) and `scripts/ci.sh` (POSIX) run the same gate from the repository
@@ -95,6 +220,9 @@ root and stop at the first failure:
 2. `fixtures/alerts`: `uv run python verify.py` — independent recomputation of the eleven
    fixture values from the CSV.
 3. `frontend`: `npm ci`, `npm run build`, `npx vitest run`.
+
+Set `QB_AUDIT_DEPENDENCIES=1` to run the locked Python and npm dependency audits
+as part of either CI script. This requires advisory service access.
 
 Exit code `0` means the gate passed. `backend/uv.lock`, `fixtures/alerts/uv.lock`,
 `tools/oracle_probe/uv.lock` and `frontend/package-lock.json` are committed, so `--locked`

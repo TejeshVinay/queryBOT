@@ -1,5 +1,39 @@
 # TASK-02 — Grant Integrity, Connectors & Execution Isolation (MVP Phase 2, Part 1)
 
+> **M2 implementation update 2026-12-16:** Added migration `0002_m2_grant_integrity`
+> and matching ORM constraints. It checks existing subjects and memberships before
+> safely deduplicating workspace grants, requires a valid subject pairing, enforces
+> workspace-grant uniqueness, and cascades user grants when membership is removed.
+> PostgreSQL migration and scope tests passed; the other connector and isolation
+> work in this task remains open.
+
+> **Connector progress 2026-12-16:** Added shared immutable connector contracts,
+> typed value encoding, sanitized errors and locked dependencies. Added internal
+> SQLite and DuckDB connectors and a grant-checked registry for explicitly
+> configured local fixtures only. SQLite discovery includes primary and foreign
+> keys; both connectors support bounded read-only queries. DuckDB runs in a fresh
+> subprocess with bounded output and a deadline, but this is **not** an OS sandbox:
+> managed/untrusted sources and all production registry resolution remain disabled.
+> DuckDB discovery does not yet include keys or views, worker tree-kill and real
+> sandbox tests are outstanding. An internal Oracle connector now supports
+> read-only transactions, named binds, deadlines and schema-bound column discovery;
+> mock-driver tests pass, but key discovery, real numeric fidelity, connection-time
+> bounds, cancellation and live Oracle acceptance remain unverified. Oracle is not
+> yet enabled in the registry. Focused connector, registry and migration tests pass.
+> Next: complete and validate isolation and Oracle behavior, then integrate
+> catalog/query services.
+
+> **Execution update 2026-12-16 (partial; task remains open):** Source queries now
+> join current `Membership`, and `GET /api/sources` exposes authorized active
+> sources without connection references; overlapping grants are deduplicated.
+> Verified by `tests/test_scope_guards.py` and `tests/test_sources_api.py`, and
+> the full backend suite (113 passed). The endpoint currently returns only
+> `id`, `kind`, `alias`, and `display_name`; planned availability, epoch and
+> isolation reporting depend on the not-yet-implemented connector registry.
+> M2 constraints, connectors, registry, isolation gate and the remaining task
+> acceptance criteria are **not complete**. Add SQLite to the shared connector
+> interface alongside DuckDB and Oracle when implementing the registry.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` or `superpowers:executing-plans` to implement this plan step-by-step. Check boxes only after each step's verification command passes.
 
 **Goal:** Fix M1's known `source_grants` integrity defects in migration M2, implement the simplified `Connector` contract and `ConnectorRegistry`, build the one-shot JSON-based DuckDB worker with enforced OS isolation boundaries (and explicit `fixture_only` Windows fallback), implement the direct `python-oracledb` Thin connector (verified with a mock driver), and expose `GET /api/sources`.
