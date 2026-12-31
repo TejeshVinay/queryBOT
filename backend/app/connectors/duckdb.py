@@ -13,7 +13,7 @@ from app.contracts.errors import ErrorCode
 
 def logical_type(native: str) -> str:
     native = native.upper()
-    if "TIMESTAMP WITH TIME ZONE" in native or "TIMESTAMPTZ" in native:
+    if ("TIMESTAMP" in native and "WITH TIME ZONE" in native) or "TIMESTAMPTZ" in native:
         return "timestamptz"
     if "TIMESTAMP" in native:
         return "timestamp"

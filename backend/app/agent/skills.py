@@ -53,6 +53,23 @@ class SkillRegistry:
     def list(self) -> list[dict[str, str]]:
         return [{"name": skill.name, "description": skill.description} for skill in self._skills.values()]
 
+    def for_question(self, question: str) -> dict[str, str]:
+        """Load a small starting set. The agent can add skills after discovery."""
+        selected = ["sql-formulation", "analytical-validation", "analytical-reporting"]
+        triggers = {
+            "inter-table-analysis": r"join|relationship|across|\bby\b|each|per\b|categor|vendor|territor|component",
+            "temporal-analysis": r"\b20\d\d\b|date|year|month|quarter|histor|period|cohort|trend|late",
+            "comparative-analysis": r"compar|versus|change|growth|rate|percent|rank|top\b|cohort",
+            "pattern-discovery": r"pattern|recurr|frequen|repeat",
+            "rule-formulation": r"grouping rule|workbook|membership",
+            "data-profiling": r"missing|null|duplicate|profil|distribution",
+            "text-analysis": r"text|normaliz|spelling|fuzzy",
+            "diagnostic-analysis": r"anomal|why\b|diagnos|root cause",
+            "statistical-analysis": r"correlat|statistic|variance|deviation",
+        }
+        selected.extend(name for name, pattern in triggers.items() if re.search(pattern, question, re.I))
+        return {name: self.load(name)["instructions"] for name in selected if name in self._skills}
+
     def load(self, name: str) -> dict:
         skill = self._skills.get(name)
         if skill is None:

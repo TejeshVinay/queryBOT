@@ -1,5 +1,5 @@
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Activity, ArrowUp, BookOpen, Check, ChevronRight, Circle, ClipboardCheck, Database, GitBranch, LockKeyhole, LogOut, MessageSquare, Moon, PanelLeft, PanelRight, Paperclip, Plus, ScanSearch, Settings, Square, Sun, Table2, TrendingUp } from "lucide-react";
+import { Activity, ArrowUp, BookOpen, Check, ChevronRight, Circle, Copy, ClipboardCheck, Database, GitBranch, LockKeyhole, LogOut, MessageSquare, Moon, PanelLeft, PanelRight, Paperclip, Plus, ScanSearch, Settings, Square, Sun, Table2, TrendingUp } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import ResultCard, { type Artifact } from "./ResultCard";
@@ -11,19 +11,28 @@ import BusinessDocuments from "./BusinessDocuments";
 import GroupingWorkbench, { type RuleProposal, type WorkbookRule } from "./GroupingWorkbench";
 import RuleImports from "./RuleImports";
 import PersonalNotes from "./PersonalNotes";
+import ConnectDatabase from "./ConnectDatabase";
 import ManagedDatasets from "./ManagedDatasets";
 import VerifiedDiscoveries from "./VerifiedDiscoveries";
 const Reports = lazy(() => import("./SavedReports"));
 function SavedReports(props: React.ComponentProps<typeof Reports>) { return <Suspense fallback={<p>Loading saved reports…</p>}><Reports {...props} /></Suspense>; }
 
-type Message = { role: "user" | "assistant"; content: string; evidence?: string[]; analyses?: string[] };
+type HistoricalReference = { conversation_id: string; assistant_sequence: number; created_at: string; label: string };
+type Message = { elapsed_ms?: number; steps?: Step[]; skills?: string[]; sourceId?: string; role: "user" | "assistant"; content: string; sequence?: number; evidence?: string[]; analyses?: string[]; historical_references?: HistoricalReference[] };
 type Source = { id: string; alias: string; display_name: string | null; kind: string };
 type SchemaObject = { name: string; schema?: string | null; kind: string; comment?: string; primary_key: string[];
   foreign_keys: { columns: string[]; target_schema?: string; target_object: string; target_columns: string[] }[];
   columns: { name: string; native_type: string; nullable: boolean; comment?: string }[] };
 type Analysis = { id: string; input_artifact_ids: string[]; code: string; runtime_image: string; result: unknown };
 type Conversation = { id: string; title: string };
-type TurnResult = { content: string; events: { artifact_id?: string; analysis_artifact_id?: string; rule_proposal?: RuleProposal }[] };
+type TurnResult = { elapsed_ms?: number; content: string; status?: string; historical_references?: HistoricalReference[]; analytical_state?: { termination_reason?: string; main_artifact_id?: string; active_skills?: string[]; source_id?: string }; events: { type?: string; name?: string; status?: string; duration_ms?: number; artifact_id?: string; analysis_artifact_id?: string; rule_proposal?: RuleProposal }[] };
+
+function responseStatus(result: TurnResult): string {
+  if (result.status === "partial") return "Partial investigation saved. Inspect the evidence or continue the investigation.";
+  return result.analytical_state?.termination_reason === "budget_synthesis"
+    ? "Investigation reached a limit. Review the findings and any remaining work."
+    : "Response received.";
+}
 const navigation = [["Chat", MessageSquare], ["Data Sources", Database], ["Knowledge", BookOpen], ["Grouping Rules", GitBranch], ["Reviews", ClipboardCheck], ["Settings", Settings]] as const;
 type View = typeof navigation[number][0];
 const suggestions = [
@@ -33,7 +42,7 @@ const suggestions = [
   ["Analyze relationships", "Which tables are related, and how can I join them reliably?", GitBranch],
 ] as const;
 type Step = { name: string; state: "running" | "done" | "failed"; duration?: number };
-const toolLabels: Record<string, string> = { search_schema: "Search database metadata", describe_table: "Inspect table structure", execute_sql: "Execute analytical query", validate_sql: "Validate SQL", explain_sql: "Inspect query plan", load_skill: "Select analytical method", search_knowledge: "Retrieve verified knowledge", run_python: "Analyze result data", clarification: "Request clarification", resumed: "Resume investigation" };
+const toolLabels: Record<string, string> = { expand_hierarchy: "Expand hierarchy", resume_hierarchy: "Continue unfinished paths", semantic_review: "Check answer against question", search_schema: "Search database metadata", describe_table: "Inspect table structure", execute_sql: "Execute analytical query", validate_sql: "Validate SQL", explain_sql: "Inspect query plan", load_skill: "Select analytical method", search_knowledge: "Retrieve verified knowledge", run_python: "Analyze result data", clarification: "Request clarification", resumed: "Resume investigation" };
 const describe = (name: string) => toolLabels[name] ?? name.replaceAll("_", " ");
 
 export default function App({ localDemo = false }: { localDemo?: boolean }) {
@@ -57,6 +66,7 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
   const [retryRunId, setRetryRunId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
+  const citationTarget = useRef<{ chat: string; sequence: number } | null>(null);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [analyses, setAnalyses] = useState<Analysis[]>([]);
   const [question, setQuestion] = useState("");
@@ -68,9 +78,31 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
   const [navOpen, setNavOpen] = useState(() => !window.matchMedia?.("(max-width: 760px)").matches);
   const [inspector, setInspector] = useState(false);
   const [inspectTab, setInspectTab] = useState("Investigation");
-  const [effort, setEffort] = useState("auto");
+  const [effort, setEffort] = useState("quality");
+  const [previousChats, setPreviousChats] = useState(true);
   const [steps, setSteps] = useState<Step[]>([]);
+  const [skills, setSkills] = useState<string[]>([]);
   const [pending, setPending] = useState("");
+  const [selectedTurn, setSelectedTurn] = useState<number | null>(null);
+  const [copied, setCopied] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [connectionOpen, setConnectionOpen] = useState(false);
+  const started = useRef(0);
+  const turn = selectedTurn === null ? undefined : messages[selectedTurn];
+  const shownSteps = turn?.steps ?? (selectedTurn === messages.length - 1 || selectedTurn === null ? steps : []);
+  const shownArtifacts = (turn?.evidence ?? []).flatMap(id => artifacts.filter(item => item.id === id));
+  const shownAnalyses = (turn?.analyses ?? []).flatMap(id => analyses.filter(item => item.id === id));
+  const objective = selectedTurn === null ? pending : messages[selectedTurn - 1]?.content;
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setInterval(() => setElapsed(performance.now() - started.current), 250);
+    return () => window.clearInterval(timer);
+  }, [pending]);
+  useEffect(() => {
+    if (copied === null) return;
+    const timer = window.setTimeout(() => setCopied(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const [reference, setReference] = useState<Artifact | null>(null);
   const [schemaSource, setSchemaSource] = useState<Source | null>(null);
   const [schema, setSchema] = useState<SchemaObject[]>([]);
@@ -86,7 +118,20 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
   const detailRail = useRef<HTMLElement>(null);
   useEffect(() => { localStorage.setItem("querybot-theme", theme); document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { screen.current?.scrollTo?.({ top: 0 }); }, [view]);
-  useEffect(() => { if (pending || messages.length) end.current?.scrollIntoView?.({ block: "end" }); }, [messages, pending]);
+  useEffect(() => {
+    const citation = citationTarget.current;
+    if (!pending && citation?.chat === conversation) {
+      citationTarget.current = null;
+      const target = document.getElementById(`chat-${citation.chat}-message-${citation.sequence}`);
+      if (target) {
+        target.focus({ preventScroll: true });
+        target.scrollIntoView?.({ block: "center" });
+        return;
+      }
+      setStatus("The cited exchange is no longer available.");
+    }
+    if (pending || messages.length) end.current?.scrollIntoView?.({ block: "end" });
+  }, [conversation, messages, pending]);
   useEffect(() => {
     if (!connected || !window.matchMedia) return;
     const narrow = window.matchMedia("(max-width: 760px)");
@@ -120,7 +165,7 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
 
   const request = useCallback(async (path: string, options: RequestInit = {}) => {
     const headers = new Headers(options.headers);
-    headers.set("Authorization", `Bearer ${localDemo ? "fixture:fixture:demo" : token}`);
+    if (!localDemo) headers.set("Authorization", `Bearer ${token}`);
     if (!localDemo && workspace.trim()) headers.set("X-Workspace-Id", workspace.trim());
     if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     const response = await fetch(`/api${path}`, { ...options, headers });
@@ -135,6 +180,25 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
     const response = await request(path, options);
     return response.status === 204 ? null : response.json();
   }, [request]);
+
+  useEffect(() => {
+    if (!inspector || inspectTab !== "Evidence" || !turn) return;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    for (const id of turn.evidence ?? []) {
+      if (artifacts.some(item => item.id === id)) continue;
+      api("/artifacts/" + id, options).then((item: Artifact) => {
+        if (!controller.signal.aborted) setArtifacts(current => [...current, item]);
+      }).catch(() => { if (!controller.signal.aborted) setStatus("Could not load this query result."); });
+    }
+    for (const id of turn.analyses ?? []) {
+      if (analyses.some(item => item.id === id)) continue;
+      api("/analyses/" + id, options).then((item: Analysis) => {
+        if (!controller.signal.aborted) setAnalyses(current => [...current, item]);
+      }).catch(() => { if (!controller.signal.aborted) setStatus("Could not load this analysis."); });
+    }
+    return () => controller.abort();
+  }, [api, inspector, inspectTab, turn]);
 
   async function streamTurn(id: string, message: string, signal: AbortSignal): Promise<TurnResult> {
     const response = await request(`/conversations/${id}/turns/stream`, {
@@ -177,7 +241,8 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
             const event = JSON.parse(data.slice(6));
             cursor = lines.find(line => line.startsWith("id: "))?.slice(4) ?? cursor;
             if (event.type === "error") throw new Error(event.message);
-            if (event.type === "complete") return event.result;
+            if (event.type === "skills_selected") setSkills(event.names);
+            if (event.type === "complete" || event.type === "partial") return event.result;
             if (["tool_started", "tool_result", "tool_reused"].includes(event.type) && typeof event.name === "string") {
               const state = event.type === "tool_started" ? "running" : event.status === "error" ? "failed" : "done";
               setSteps(current => {
@@ -257,7 +322,13 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
     setStatus("Investigating…");
     setSteps([]);
     setPending(text);
-    setInspector(effort === "deep" || (effort === "auto" && /\b(compare|comparative|investigat\w*|diagnos\w*|pattern\w*|correlat\w*|why|root cause|trend\w*|join\w*|relationships?|cross.table|tables)\b/i.test(text)));
+    setSkills([]);
+    setSelectedTurn(null);
+    setQuestion("");
+    setReference(null);
+    started.current = performance.now();
+    setElapsed(0);
+    setInspector(effort === "quality" || effort === "deep" || (effort === "auto" && /\b(compare|comparative|investigat\w*|diagnos\w*|pattern\w*|correlat\w*|why|root cause|trend\w*|join\w*|relationships?|cross.table|tables)\b/i.test(text)));
     setInspectTab("Investigation");
     const controller = new AbortController();
     stopRequested.current = false;
@@ -268,31 +339,33 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
         const created = await api("/conversations", { method: "POST", body: JSON.stringify({ title: text.slice(0, 100) }), signal: controller.signal });
         id = created.id as string;
         setConversation(id);
+        setPreviousChats(true);
         setConversations(current => [{ id: id!, title: text.slice(0, 100) }, ...current]);
       }
       const result = await streamTurn(id, transmitted, controller.signal);
       const evidence = [...new Set((result.events || []).flatMap(item => item.artifact_id ? [item.artifact_id] : []))];
+      const main = result.analytical_state?.main_artifact_id;
+      if (main && evidence.includes(main)) {
+        evidence.splice(evidence.indexOf(main), 1);
+        evidence.unshift(main);
+      }
       const resultAnalyses = [...new Set((result.events || []).flatMap(item => item.analysis_artifact_id ? [item.analysis_artifact_id] : []))];
-      setMessages(current => [...current, { role: "user", content: text }, { role: "assistant", content: result.content, evidence, analyses: resultAnalyses }]);
-      setQuestion("");
-      setReference(null);
+      const recordedSteps: Step[] = (result.events || []).flatMap(event => event.type === "tool_result" && event.name
+        ? [{ name: event.name, state: event.status === "error" ? "failed" : "done", duration: event.duration_ms }] : []);
+      const duration = result.elapsed_ms ?? performance.now() - started.current;
+      setMessages(current => [...current, { role: "user", content: text }, {
+        role: "assistant", content: result.content, evidence, analyses: resultAnalyses,
+        steps: recordedSteps.length ? recordedSteps : undefined, elapsed_ms: duration,
+        skills: result.analytical_state?.active_skills ?? [], sourceId: result.analytical_state?.source_id ?? investigationSource,
+        historical_references: result.historical_references,
+      }]);
+      setSelectedTurn(messages.length + 1);
       setPending("");
-      setStatus("Response received.");
+      setStatus(responseStatus(result));
       showProposal(result);
-      for (const artifactId of evidence) {
-        try {
-          const artifact: Artifact = await api(`/artifacts/${artifactId}`);
-          setArtifacts(current => current.some(item => item.id === artifact.id) ? current : [...current, artifact]);
-        } catch { setStatus("Response received, but a query result could not be loaded."); }
-      }
-      for (const analysisId of resultAnalyses) {
-        try {
-          const analysis: Analysis = await api(`/analyses/${analysisId}`);
-          setAnalyses(current => current.some(item => item.id === analysis.id) ? current : [...current, analysis]);
-        } catch { setStatus("Response received, but an analysis result could not be loaded."); }
-      }
     } catch (error) {
       setStatus(controller.signal.aborted ? "Investigation stopped." : error instanceof Error ? error.message : "Investigation failed.");
+      setQuestion(draft => draft || text);
       if (id) await refreshRetry(id);
     } finally {
       setPending("");
@@ -314,7 +387,7 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
     setDatasetsOpen(false);
     setReportsOpen(false);
     setReportArtifact(null);
-    setView("Chat"); setSteps([]); setInspector(false); setReference(null); setSchemaSource(null); setSchema([]); setSchemaLoading(false); setEffort("auto");
+    setView("Chat"); setSteps([]); setInspector(false); setReference(null); setSchemaSource(null); setSchema([]); setSchemaLoading(false); setEffort("quality");
     setWorkbookRule(null);
     setRuleProposal(null);
     setConversation(null); setRetryRunId(null); setConversations([]); setMessages([]); setArtifacts([]); setAnalyses([]); setQuestion(""); setStatus("Disconnected.");
@@ -335,16 +408,33 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
 
   async function restoreConversation(id: string) {
     const saved = await api(`/conversations/${id}`);
-    const [restored, restoredAnalyses] = await Promise.all([
-      Promise.allSettled((saved.artifact_ids || []).map((artifactId: string) => api(`/artifacts/${artifactId}`) as Promise<Artifact>)),
-      Promise.allSettled((saved.analysis_artifact_ids || []).map((artifactId: string) => api(`/analyses/${artifactId}`) as Promise<Analysis>)),
-    ]);
-    setConversation(id); setMessages(saved.messages); setArtifacts(restored.flatMap(item => item.status === "fulfilled" ? [item.value] : []));
-    setAnalyses(restoredAnalyses.flatMap(item => item.status === "fulfilled" ? [item.value] : [])); setRetryRunId(saved.retry_run_id || null);
+    setConversation(id);
+    setMessages(saved.messages);
+    const sourceId = saved.messages.at(-1)?.sourceId;
+    if (sources.some(source => source.id === sourceId)) setInvestigationSource(sourceId);
+    setSelectedTurn(saved.messages.length ? saved.messages.length - 1 : null);
+    setArtifacts([]);
+    setAnalyses([]);
+    setRetryRunId(saved.retry_run_id || null);
+    setPreviousChats(saved.memory_settings?.previous_chats !== false);
     return saved;
   }
 
-  async function openConversation(id: string) {
+  async function savePreviousChats(enabled: boolean) {
+    if (busy || !conversation) return;
+    setBusy(true);
+    try {
+      const saved = await api(`/conversations/${conversation}/memory/settings`, {
+        method: "PATCH", body: JSON.stringify({ previous_chats: enabled }),
+      });
+      setPreviousChats(saved.previous_chats !== false);
+    } catch {
+      setStatus("Could not save the conversation’s memory setting. Try again.");
+    } finally { setBusy(false); }
+  }
+
+  async function openConversation(id: string, sequence?: number) {
+    citationTarget.current = sequence === undefined ? null : { chat: id, sequence };
     setBusy(true);
     navigate("Chat"); setSteps([]); setInspector(false); setReference(null); setQuestion(""); setRuleProposal(null);
     stopRequested.current = false;
@@ -353,19 +443,25 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
       const saved = await restoreConversation(id);
       setStatus("Conversation loaded.");
       if (saved.active_run_id) {
+        setSelectedTurn(null);
+        setPending(saved.active_objective || "");
+        started.current = performance.now();
         setInspector(true); setInspectTab("Investigation");
         activeTurn.current = controller;
         activeRunId.current = saved.active_run_id;
         setStatus("Following the active investigation…");
         const response = await request(`/investigations/${saved.active_run_id}/events`, { signal: controller.signal });
-        showProposal(await readTurnStream(response, controller.signal));
+        const result = await readTurnStream(response, controller.signal);
+        showProposal(result);
         await restoreConversation(id);
-        setStatus("Response received.");
+        setStatus(responseStatus(result));
       }
     } catch (error) {
+      citationTarget.current = null;
       setStatus(controller.signal.aborted ? "Investigation stopped." : error instanceof Error ? error.message : "Conversation could not be loaded.");
       if (activeRunId.current) await refreshRetry(id);
     } finally {
+      setPending("");
       activeTurn.current = null;
       activeRunId.current = null;
       setBusy(false);
@@ -382,10 +478,11 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
     stopRequested.current = false;
     try {
       const response = await request(`/investigations/${retryRunId}/retry`, { method: "POST", signal: controller.signal });
-      showProposal(await readTurnStream(response, controller.signal));
+      const result = await readTurnStream(response, controller.signal);
+      showProposal(result);
       await restoreConversation(conversation);
       setQuestion("");
-      setStatus("Response received.");
+      setStatus(responseStatus(result));
     } catch (error) {
       setStatus(controller.signal.aborted ? "Investigation stopped." : error instanceof Error ? error.message : "Retry failed.");
       await refreshRetry(conversation);
@@ -423,7 +520,7 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
   function focusQuestion() { requestAnimationFrame(() => document.getElementById("investigation-question")?.focus()); }
   function prompt(text: string) { setQuestion(text); setReference(null); navigate("Chat"); focusQuestion(); }
   function newChat() {
-    setConversation(null); setRetryRunId(null); setMessages([]); setArtifacts([]); setAnalyses([]);
+    setSelectedTurn(null); setConversation(null); setRetryRunId(null); setMessages([]); setArtifacts([]); setAnalyses([]);
     setSteps([]); setQuestion(""); setReference(null); setInspector(false); setRuleProposal(null); setStatus("Ready for a new investigation.");
     navigate("Chat"); focusQuestion();
   }
@@ -468,23 +565,27 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
   const title = conversations.find(item => item.id === conversation)?.title ?? "New investigation";
   const empty = !messages.length && !pending && !conversation;
   const currentActivity = steps.at(-1);
-  const allAttached = new Set(messages.flatMap(message => message.evidence ?? []));
-  const allAttachedAnalyses = new Set(messages.flatMap(message => message.analyses ?? []));
-  const renderArtifact = (artifact: Artifact) => <ResultCard key={artifact.id} artifact={artifact} index={artifacts.indexOf(artifact)} busy={busy}
+  const durationLabel = (ms: number) => ms < 60000 ? (ms / 1000).toFixed(1) + " s" :
+    Math.floor(ms / 60000) + " min " + Math.floor(ms / 1000 % 60) + " s";
+  const renderArtifact = (artifact: Artifact) => <ResultCard key={artifact.id} artifact={artifact} index={shownArtifacts.indexOf(artifact)} busy={busy}
     loadMore={() => void loadMore(artifact)} download={format => void downloadFile(`/artifacts/${artifact.id}/${format}`, `query-result.${format}`)}
     reference={() => { setReference(artifact); setInvestigationSource(artifact.source_id); focusQuestion(); }}
     remember={() => { setNotes({ sourceId: artifact.source_id, artifactId: artifact.id }); navigate("Knowledge"); }}
     report={() => { setReportArtifact(artifact.id); setReportsOpen(true); }} />;
   const renderAnalysis = (analysis: Analysis) => <section className="result-card analysis-result" key={analysis.id} id={`analysis-${analysis.id}`}>
-    <h3>Python analysis</h3><pre>{JSON.stringify(analysis.result, null, 2)}</pre>
+    <h3>{analysis.runtime_image.startsWith("querybot/hierarchy:") ? "Hierarchy expansion" : analysis.runtime_image.startsWith("querybot/structured-analysis:") ? "Structured analysis" : "Python analysis"}</h3><pre>{JSON.stringify(analysis.result, null, 2)}</pre>
     <details><summary>Analysis lineage</summary><ul aria-label="Input evidence">{analysis.input_artifact_ids.map(id => <li key={id}><code>{id}</code></li>)}</ul>
       <p>Runtime image <code>{analysis.runtime_image}</code></p><pre>{analysis.code}</pre></details>
     <button type="button" onClick={() => downloadFile(`/analyses/${analysis.id}/json`, "analysis-result.json")}>Download analysis JSON</button>
   </section>;
   const composer = <form className="composer" onSubmit={send}>
+    {conversation && <label className="reference-tag" title="Workspace memory restrictions still apply">
+      <input type="checkbox" checked={previousChats} disabled={busy} onChange={event => void savePreviousChats(event.target.checked)} />
+      Reference previous chats
+    </label>}
     {reference && <div className="reference-tag"><Table2 size={14} /> Query {String(artifacts.findIndex(item => item.id === reference.id) + 1).padStart(2, "0")} attached <button type="button" aria-label="Remove result reference" onClick={() => setReference(null)}>Remove</button></div>}
     <textarea aria-label="Question" placeholder={empty ? "Ask a question about your data…" : "Ask a follow-up question…"} id="investigation-question" value={question}
-      onChange={e => setQuestion(e.target.value)} readOnly={busy} required maxLength={10000 - (reference ? reference.id.length + 22 : 0)}
+      onChange={e => setQuestion(e.target.value)} required maxLength={10000 - (reference ? reference.id.length + 22 : 0)}
       onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
     <div className="composer-toolbar">
       <button type="button" className="subtle-button" aria-label="Attach CSV or Excel" disabled={busy} onClick={() => { setDatasetsOpen(true); navigate("Data Sources"); }}><Paperclip size={16} /><span>Attach</span></button>
@@ -492,13 +593,13 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
         <option value="">Auto-select source</option>{sources.map(source => <option key={source.id} value={source.id}>{sourceName(source)}</option>)}
       </select></label>
       <label className="composer-select"><Activity size={15} /><select aria-label="Analysis mode" disabled={busy} value={effort} onChange={event => setEffort(event.target.value)}>
-        <option value="auto">Auto</option><option value="quick">Quick Answer</option><option value="deep">Deep Analysis</option>
+        <option value="quality">Quality</option><option value="auto">Auto</option><option value="quick">Quick Answer</option><option value="deep">Deep Analysis</option>
       </select></label>
       {busy && activeTurn.current ? <button type="button" className="primary send" aria-label="Stop" title="Stop investigation" onClick={stopTurn}><Square size={16} /></button>
         : <button type="submit" className="primary send" aria-label="Send" title="Send question" disabled={busy || !question.trim()}><ArrowUp size={19} /></button>}
     </div>
   </form>;
-  const timeline = <ol className="timeline">{steps.map((step, index) => <li key={index} data-state={step.state}>
+  const timeline = <ol className="timeline">{shownSteps.map((step, index) => <li key={index} data-state={step.state}>
     {step.state === "done" ? <Check size={16} /> : step.state === "running" ? <Activity size={16} /> : <Circle size={15} />}<span>{describe(step.name)}<small>{step.state === "done" ? "Completed" : step.state === "failed" ? "Failed" : busy ? "In progress" : "Interrupted"}</small></span>
     {step.duration != null && <small>{step.duration} ms</small>}
   </li>)}</ol>;
@@ -525,17 +626,42 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
           <div className="suggestions">{suggestions.map(([label, text, Icon]) => <button type="button" key={label} onClick={() => prompt(text)}><Icon size={16} />{label}<ChevronRight size={14} /></button>)}</div>
         </div> : <>
           <div className="conversation-body"><h1 className="sr-only">{title}</h1>
-            {messages.map((message, index) => <article key={index} className={`message message-${message.role}`}>
+            {messages.map((message, index) => <article key={index} className={`message message-${message.role}`}
+              id={message.sequence === undefined ? undefined : `chat-${conversation}-message-${message.sequence}`}
+              tabIndex={message.sequence === undefined ? undefined : -1}>
               {message.role === "user" ? <><span className="sr-only">You: </span><p>{message.content}</p></> : <>
                 <div className="agent-label"><span className="brand-mark"><ScanSearch size={15} /></span> QueryBOT</div>
-                <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: ({ alt }) => alt ? <span>{alt}</span> : null, table: ({ children }) => <div className="table-scroll" tabIndex={0}><table>{children}</table></div> }}>{message.content}</Markdown></div>
-                {artifacts.filter(item => message.evidence?.includes(item.id)).map(renderArtifact)}
-                {analyses.filter(item => message.analyses?.includes(item.id)).map(renderAnalysis)}
+                <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
+                  img: ({ alt }) => alt ? <span>{alt}</span> : null,
+                  table: ({ children }) => <div className="table-scroll" tabIndex={0}><table>{children}</table></div>,
+                  pre: ({ node, children }) => {
+                    const code = node?.children[0];
+                    if (code?.type === "element" && String(code.properties.className).includes("language-sql") && message.evidence?.length) {
+                      return <button type="button" onClick={() => {
+                        setSelectedTurn(index); setInspector(true); setInspectTab("Evidence");
+                      }}>View SQL in Evidence</button>;
+                    }
+                    return <pre>{children}</pre>;
+                  },
+                }}>{message.content}</Markdown></div>
+                {!!message.historical_references?.length && <ul aria-label="Historical references">{message.historical_references.map(reference => <li key={`${reference.conversation_id}:${reference.assistant_sequence}`}><button type="button" className="subtle-button" disabled={busy} onClick={() => void openConversation(reference.conversation_id, reference.assistant_sequence)}>{reference.label} · {reference.created_at.slice(0, 10)}</button></li>)}</ul>}
+                <div className="answer-actions">
+                  <button type="button" className="subtle-button" onClick={async () => {
+                    try { await navigator.clipboard.writeText(message.content); setCopied(index); }
+                    catch { setStatus("Clipboard unavailable. Select the answer to copy it."); }
+                  }}>{copied === index ? <Check size={15} /> : <Copy size={15} />}{copied === index ? "Copied" : "Copy"}</button>
+                  <button type="button" className="subtle-button" onClick={() => {
+                    setSelectedTurn(index); setInspector(true); setInspectTab("Investigation");
+                  }}><Activity size={15} />View activity</button>
+                  {!!message.evidence?.length && <button type="button" className="subtle-button" onClick={() => {
+                    setSelectedTurn(index); setInspector(true); setInspectTab("Evidence");
+                  }}><Table2 size={15} />Evidence ({message.evidence.length})</button>}
+                  {message.elapsed_ms != null && <small>{durationLabel(message.elapsed_ms)}</small>}
+                </div>
               </>}
             </article>)}
             {pending && <article className="message message-user"><span className="sr-only">You: </span><p>{pending}</p></article>}
-            {busy && activeTurn.current && <div className="active-progress"><Activity size={17} /><div><strong>{currentActivity ? describe(currentActivity.name) : "Starting investigation"}</strong><small>{steps.filter(step => step.state === "done").length} steps completed</small></div><button type="button" className="subtle-button" onClick={() => { setInspector(true); setInspectTab("Investigation"); }}>View activity</button></div>}
-            {(artifacts.some(item => !allAttached.has(item.id)) || analyses.some(item => !allAttachedAnalyses.has(item.id))) && <section className="restored-evidence"><h2>Conversation evidence</h2>{artifacts.filter(item => !allAttached.has(item.id)).map(renderArtifact)}{analyses.filter(item => !allAttachedAnalyses.has(item.id)).map(renderAnalysis)}</section>}
+            {busy && activeTurn.current && <div className="active-progress"><Activity size={17} /><div><strong>{currentActivity ? describe(currentActivity.name) : "Starting investigation"}</strong><small>{steps.filter(step => step.state === "done").length} steps completed · {durationLabel(elapsed)}</small></div><button type="button" className="subtle-button" onClick={() => { setSelectedTurn(null); setInspector(true); setInspectTab("Investigation"); }}>View activity</button></div>}
             {ruleProposal && <button type="button" onClick={() => navigate("Grouping Rules")}>Review proposed grouping rule</button>}
             {retryRunId && <button type="button" disabled={busy} onClick={retryInvestigation}>Retry interrupted investigation</button>}
             {reportsOpen && <div className="module-section"><button type="button" onClick={() => setReportsOpen(false)}>Close saved reports</button><SavedReports artifactId={reportArtifact} api={api} download={downloadFile} /></div>}
@@ -545,10 +671,19 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
         </>}
         <div className="workspace-status" role="status">{empty && status.startsWith("Connected.") ? <><LockKeyhole size={13} /> Read-only access to authorized sources</> : status}</div>
       </> : <div className="module-content">
-        <header className="module-heading"><h1>{view}</h1><p>{{ "Data Sources": "Explore connected databases and import files for analysis.", Knowledge: "Browse business definitions, supporting documents, and private notes.", "Grouping Rules": "Import workbooks and draft rules against authorized data.", Reviews: "Inspect grouping results and record review decisions.", Settings: "Manage your workspace session and appearance." }[view]}</p></header>
+        <header className="module-heading"><h1>{view}</h1><p>{{ "Data Sources": "Explore connected databases and import files for analysis.", Knowledge: "Browse business definitions, supporting documents, and private notes.", "Grouping Rules": "Import workbooks and draft rules against authorized data.", Reviews: "Review proposed rules, inspect evidence and record decisions.", Settings: "Manage your workspace session and appearance." }[view]}</p></header>
         <p className="module-status" role="status">{status}</p>
         {view === "Data Sources" && <>
-          <div className="module-actions"><button type="button" className="primary" aria-expanded={datasetsOpen} onClick={() => setDatasetsOpen(!datasetsOpen)}><Plus size={16} />{datasetsOpen ? "Hide analytical files" : "Import analytical file"}</button></div>
+          <div className="module-actions">
+            {localDemo && <button type="button" className="primary" aria-expanded={connectionOpen} onClick={() => setConnectionOpen(!connectionOpen)}><Database size={16} />Connect database</button>}
+            <button type="button" aria-expanded={datasetsOpen} onClick={() => setDatasetsOpen(!datasetsOpen)}><Plus size={16} />{datasetsOpen ? "Hide analytical files" : "Import analytical file"}</button></div>
+          {localDemo && connectionOpen && <ConnectDatabase api={api} onConnected={async id => {
+            setSources(await api("/sources"));
+            setInvestigationSource(id);
+            setConnectionOpen(false);
+            navigate("Chat");
+            focusQuestion();
+          }} />}
           {datasetsOpen && <div className="module-section"><ManagedDatasets api={api} onChange={async id => {
             const epoch = sessionEpoch.current;
             const available = await api("/sources") as Source[];
@@ -613,12 +748,16 @@ export default function App({ localDemo = false }: { localDemo?: boolean }) {
       <header><h2><Activity size={17} /> Investigation details</h2><button className="icon-button" type="button" aria-label="Close investigation panel" onClick={() => setInspector(false)}><PanelRight size={17} /></button></header>
       <div className="view-switch inspector-tabs" aria-label="Investigation views">{["Investigation", "Evidence", "Data", "Knowledge"].map(tab => <button type="button" aria-pressed={inspectTab === tab} key={tab} onClick={() => setInspectTab(tab)}>{tab}</button>)}</div>
       <div className="inspector-content">
-        {inspectTab === "Investigation" && <><h3>Objective</h3><p>{pending || [...messages].reverse().find(message => message.role === "user")?.content || "Ask a question to start an investigation."}</p><h3>Activity</h3>{steps.length ? timeline : <p>No recorded tool activity for this view.</p>}</>}
-        {inspectTab === "Evidence" && <><h3>Supporting evidence</h3>{!artifacts.length && !analyses.length && <p>Results will appear here when they’re available.</p>}
-          {artifacts.map((item, index) => <a className="evidence-link" key={item.id} href={`#result-${item.id}`} onClick={() => { if (window.matchMedia?.("(max-width: 1080px)").matches) setInspector(false); }}><Table2 size={16} /> Query {String(index + 1).padStart(2, "0")}<ChevronRight size={14} /></a>)}
-          {analyses.map((item, index) => <a className="evidence-link" key={item.id} href={`#analysis-${item.id}`} onClick={() => { if (window.matchMedia?.("(max-width: 1080px)").matches) setInspector(false); }}><Activity size={16} /> Analysis {index + 1}<ChevronRight size={14} /></a>)}</>}
-        {inspectTab === "Data" && <><h3>Data sources</h3>{sources.length ? sources.filter(item => selectedSource ? item.id === selectedSource.id : !artifacts.length || artifacts.some(artifact => artifact.source_id === item.id)).map(item => <button type="button" className="evidence-link" key={item.id} disabled={schemaLoading} onClick={() => { navigate("Data Sources"); void explore(item); }}><Database size={16} />{sourceName(item)}<ChevronRight size={14} /></button>) : <p>No authorized data sources.</p>}</>}
-        {inspectTab === "Knowledge" && <><h3>Knowledge activity</h3>{steps.some(step => /knowledge|semantic|memory/.test(step.name)) ? <p>This investigation used workspace knowledge tools. Published definitions are available in Knowledge.</p> : <p>No knowledge retrieval has been recorded for this run.</p>}<button type="button" onClick={() => navigate("Knowledge")}>Open Knowledge</button></>}
+        {inspectTab === "Investigation" && <><h3>Objective</h3><p>{objective || "Ask a question to start an investigation."}</p>
+          {!!(turn?.skills ?? skills).length && <details><summary>Analytical skills</summary>
+            <ul>{(turn?.skills ?? skills).map(name => <li key={name}>{name.replaceAll("-", " ")}</li>)}</ul>
+          </details>}
+          <h3>Activity</h3>{shownSteps.length ? timeline : <p>No recorded tool activity for this view.</p>}</>}
+        {inspectTab === "Evidence" && <><h3>Supporting evidence</h3>
+          {!turn?.evidence?.length && !turn?.analyses?.length && <p>No saved results for this question.</p>}
+          {shownArtifacts.map(renderArtifact)}{shownAnalyses.map(renderAnalysis)}</>}
+        {inspectTab === "Data" && <><h3>Data sources</h3>{sources.length ? sources.filter(item => turn ? turn.sourceId === item.id || shownArtifacts.some(artifact => artifact.source_id === item.id) : !selectedSource || item.id === selectedSource.id).map(item => <button type="button" className="evidence-link" key={item.id} disabled={schemaLoading} onClick={() => { navigate("Data Sources"); void explore(item); }}><Database size={16} />{sourceName(item)}<ChevronRight size={14} /></button>) : <p>No authorized data sources.</p>}</>}
+        {inspectTab === "Knowledge" && <><h3>Knowledge activity</h3>{shownSteps.some(step => /knowledge|semantic|memory/.test(step.name)) ? <p>This investigation used workspace knowledge tools. Published definitions are available in Knowledge.</p> : <p>No knowledge retrieval has been recorded for this run.</p>}<button type="button" onClick={() => navigate("Knowledge")}>Open Knowledge</button></>}
       </div>
     </aside>}
   </div>;

@@ -21,7 +21,8 @@ router = APIRouter(tags=["grouping"])
 
 class RuleDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    approved: bool
+    approved: bool | None = None
+    action: Literal["approve", "reject", "request_revision"] | None = None
     reason: grouping.Reason
 
 
@@ -40,9 +41,15 @@ class GroupDecision(BaseModel):
     expected_review_events: int | None = Field(default=None, ge=0, strict=True)
 
 
-class RunParameters(BaseModel):
+class RunParameters(grouping.ExecutionRange):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     parameters: dict[grouping.ParameterName, grouping.Scalar] = Field(default_factory=dict, max_length=1)
+
+
+class BatchRunInput(grouping.ExecutionRange):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=False)
+    batch_id: grouping.Name
+    selections: dict[UUID, dict[grouping.ParameterName, grouping.Scalar]] = Field(min_length=1, max_length=8)
 
 
 class SubmitReview(BaseModel):
@@ -79,7 +86,8 @@ def grouping_review_policy(source_id: UUID, body: grouping.ReviewPolicy, request
 def create_rule(source_id: UUID, draft: grouping.DraftRule, request: Request,
                 scope: RequestScope = Depends(get_scope), session: Session = Depends(get_session)):
     _registry(request)
-    return grouping.create_rule(session, scope, source_id, draft)
+    return grouping.create_rule(session, scope, source_id, draft,
+                                result_ttl_seconds=request.app.state.settings.result_ttl_seconds)
 
 
 @router.post("/grouping-rules/{contract_id}/validate")
@@ -93,7 +101,17 @@ def validate_rule(contract_id: UUID, request: Request,
 def decide_rule(contract_id: UUID, body: RuleDecision, request: Request,
                 scope: RequestScope = Depends(get_scope), session: Session = Depends(get_session)):
     _registry(request)
-    return grouping.decide_rule(session, scope, contract_id, body.approved, body.reason)
+    if (body.approved is None) == (body.action is None):
+        raise AppError(ErrorCode.INVALID_ARGS, "provide one decision")
+    return grouping.decide_rule(session, scope, contract_id, body.approved or body.action == "approve",
+                                body.reason, revise=body.action == "request_revision")
+
+
+@router.post("/grouping-rules/{contract_id}/comments")
+def comment_rule(contract_id: UUID, body: SubmitReview, request: Request,
+                 scope: RequestScope = Depends(get_scope), session: Session = Depends(get_session)):
+    _registry(request)
+    return grouping.comment_rule(session, scope, contract_id, body.reason)
 
 
 @router.post("/grouping-rules/{contract_id}/submit")
@@ -108,7 +126,7 @@ def run_rule(contract_id: UUID, request: Request, body: Annotated[RunParameters 
              scope: RequestScope = Depends(get_scope), session: Session = Depends(get_session)):
     registry, deadline = _registry(request)
     return grouping.grouping_page(grouping.run_rule(session, registry, scope, contract_id, deadline,
-                                                     body.parameters if body else None))
+                                                     body.parameters if body else None, period=body))
 
 
 @router.get("/sources/{source_id}/grouping-runs")
@@ -116,11 +134,23 @@ def list_runs(source_id: UUID, scope: RequestScope = Depends(get_scope), session
     return grouping.list_runs(session, scope, source_id)
 
 
+@router.post("/sources/{source_id}/grouping-batches")
+def run_batch(source_id: UUID, body: BatchRunInput, request: Request,
+              scope: RequestScope = Depends(get_scope), session: Session = Depends(get_session)):
+    registry, deadline = _registry(request)
+    return grouping.run_batch(session, registry, scope, source_id, body.batch_id, body.selections, deadline, body)
+
+
 @router.get("/grouping-runs/{run_id}")
 def get_run(run_id: UUID, group_offset: int = Query(0, ge=0), unmatched_offset: int = Query(0, ge=0),
             scope: RequestScope = Depends(get_scope), session: Session = Depends(get_session)):
     view = grouping.grouping_view(*grouping.get_run(session, scope, run_id))
     return grouping.grouping_page(view, group_offset=group_offset, unmatched_offset=unmatched_offset)
+
+
+@router.get("/grouping-runs/{run_id}/output")
+def get_output(run_id: UUID, scope: RequestScope = Depends(get_scope), session: Session = Depends(get_session)):
+    return grouping.output_records(*grouping.get_run(session, scope, run_id))
 
 
 @router.get("/grouping-runs/{run_id}/groups/{group_id}/members")

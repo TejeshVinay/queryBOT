@@ -6,7 +6,11 @@ connection is opened at import time or at app construction; readiness checks own
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import sys
+from contextlib import asynccontextmanager
+from threading import Event
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -15,6 +19,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
 from app.auth import build_verifier
+from app.analytical_jobs import AnalyticalJobs
+from app.analytical_worker import SUPPORTED_PLATFORMS
 from app.contracts.errors import AppError, ErrorCode, error_response
 from app.routes import health_router, me_router
 from app.routes.sources import router as sources_router
@@ -92,9 +98,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     resolved = settings or get_settings()
     configure_logging(resolved.log_level)
 
-    app = FastAPI(title="QueryBOT API", version="0.1.0")
+    @asynccontextmanager
+    async def lifespan(_app):
+        if not resolved.is_local or sys.platform not in SUPPORTED_PLATFORMS:
+            yield
+            return
+        stopping = Event()
+        wake = asyncio.Event()
+
+        async def service_jobs():
+            jobs = AnalyticalJobs(resolved)
+            while not stopping.is_set():
+                try:
+                    await asyncio.to_thread(jobs.dispatch_one, stopping)
+                    pause = 2
+                except Exception as exc:
+                    _LOGGER.warning("analytical_job_dispatch_error", extra={"fields": {"error_type": type(exc).__name__}})
+                    pause = 10
+                try:
+                    await asyncio.wait_for(wake.wait(), timeout=pause)
+                except TimeoutError:
+                    pass
+
+        runner = asyncio.create_task(service_jobs())
+        try:
+            yield
+        finally:
+            stopping.set()
+            wake.set()
+            await runner
+
+    app = FastAPI(title="QueryBOT API", version="0.1.0", lifespan=lifespan)
     app.state.settings = resolved
     app.state.verifier = build_verifier(resolved)
+    if resolved.local_prototype:
+        from app.routes.connections import router as connections_router
+        app.include_router(connections_router, prefix=API_PREFIX)
 
     app.add_middleware(RequestIdMiddleware)
     app.include_router(health_router, prefix=API_PREFIX)

@@ -130,13 +130,17 @@ def list_entries(session, scope, source_id, search="", *, kind=None, table=None,
         statement.order_by(SemanticEntry.name, SemanticEntry.id).limit(limit))]
 
 
-def create_draft(session, registry, scope, source_id, draft: SemanticDraft, deadline):
+def _catalog(session, registry, scope, source_id, deadline):
     require_data_owner(scope)
     resolved = registry.resolve(scope, source_id, session)
     try:
         objects = restrict_catalog(resolved.connector.discover(deadline), resolved.source.column_policy)
     finally:
         resolved.connector.close()
+    return resolved, objects
+
+
+def _target(objects, draft):
     matches = [obj for obj in objects if sqlite_identifier(obj.name) == sqlite_identifier(draft.table)
                and (draft.schema_name is None or obj.schema == draft.schema_name)]
     if len(matches) != 1:
@@ -148,6 +152,12 @@ def create_draft(session, registry, scope, source_id, draft: SemanticDraft, dead
                        if sqlite_identifier(item.name) == sqlite_identifier(draft.column)), None)
         if column is None:
             raise AppError(ErrorCode.INVALID_ARGS, "semantic column is not available")
+    return obj, column
+
+
+def create_draft(session, registry, scope, source_id, draft: SemanticDraft, deadline):
+    resolved, objects = _catalog(session, registry, scope, source_id, deadline)
+    obj, column = _target(objects, draft)
     with transaction(session):
         source = SourceRepository.get_authorized(session, workspace_id=scope.workspace_id,
             user_id=scope.user_id, source_id=source_id, lock=True)
@@ -205,3 +215,39 @@ def publish_entry(session, scope, source_id: UUID, entry_id: UUID, ttl_seconds: 
             entry.published_at = utcnow()
             entry.published_by = scope.user_id
         return describe_entry(entry)
+
+
+def import_definitions(session, registry, scope, source_id, definitions, deadline):
+    """Check every mapping against one live catalog before publishing anything."""
+    resolved, objects = _catalog(session, registry, scope, source_id, deadline)
+    targets = {}
+    for draft in definitions:
+        obj, column = _target(objects, draft)
+        key = (obj.schema, obj.name, column)
+        if key in targets:
+            raise AppError(ErrorCode.INVALID_ARGS, "Duplicate attribute in definition file.")
+        targets[key] = draft
+    with transaction(session):
+        source = SourceRepository.get_authorized(session, workspace_id=scope.workspace_id,
+            user_id=scope.user_id, source_id=source_id, lock=True)
+        if source is None or source.grant_epoch != resolved.grant_epoch:
+            raise AppError(ErrorCode.CONFLICT, "Source changed during definition import.")
+        prior = session.scalars(select(SemanticEntry).where(
+            SemanticEntry.source_id == source_id, SemanticEntry.grant_epoch == source.grant_epoch,
+            SemanticEntry.kind.in_(["column_annotation", "table_annotation"]), SemanticEntry.status == "published"))
+        existing = {(item.target["schema"], item.target["table"], item.target["column"]): item.definition
+                    for item in prior}
+        added = 0
+        for (schema, table, column), draft in targets.items():
+            key = (schema, table, column)
+            if key in existing:
+                if existing[key] != draft.definition:
+                    raise AppError(ErrorCode.CONFLICT, f"Conflicting definition for {table}.{column or ''}")
+                continue
+            session.add(SemanticEntry(workspace_id=scope.workspace_id, source_id=source_id,
+                grant_epoch=source.grant_epoch, kind=draft.kind, status="published", name=draft.name,
+                definition=draft.definition, target={"schema": schema, "table": table, "column": column,
+                "values": {}, "evidence": None}, synonyms=[], provenance=draft.provenance,
+                author_id=scope.user_id, published_by=scope.user_id, published_at=utcnow()))
+            added += 1
+    return {"published": added, "unchanged": len(targets) - added}

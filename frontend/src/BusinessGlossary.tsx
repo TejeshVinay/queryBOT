@@ -23,6 +23,7 @@ export default function BusinessGlossary({ sourceId, api }: Props) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [kind, setKind] = useState("term");
+  const [importStatus, setImportStatus] = useState("");
   const base = `/sources/${sourceId}/semantics`;
   const needsEvidence = ["verified_relationship", "verified_discovery", "exploratory_pattern"].includes(kind);
   const usesColumn = !["table_annotation", "verified_relationship", "exploratory_pattern"].includes(kind);
@@ -93,6 +94,29 @@ export default function BusinessGlossary({ sourceId, api }: Props) {
 
   return <section aria-label="Business glossary">
     <h3>Business glossary</h3>
+    {owner && <details>
+      <summary>Import table and column definitions</summary>
+      <p>Use a JSON array. Add schema_name for tables with the same name in different schemas.</p>
+      <pre>{JSON.stringify([{ table: "Orders", definition: "One row per order", columns: { OrderDate: "Date the order was placed" } }], null, 2)}</pre>
+      <form onSubmit={async event => {
+        event.preventDefault();
+        const file = new FormData(event.currentTarget).get("dictionary") as File;
+        setBusy(true); setError(""); setImportStatus("");
+        try {
+          const body = await file.text();
+          JSON.parse(body);
+          const result = await api(`/sources/${sourceId}/definitions`, { method: "POST", body });
+          setEntries(await api(`${base}?drafts=true`));
+          setImportStatus(`Published ${result.published} definitions. ${result.unchanged} already matched.`);
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : "Could not import the dictionary.");
+        } finally { setBusy(false); }
+      }}>
+        <label>Dictionary file<input type="file" name="dictionary" accept=".json" required /></label>
+        <button disabled={busy}>Publish definitions</button>
+      </form>
+      {importStatus && <p role="status">{importStatus}</p>}
+    </details>}
     {error && <p role="alert">{error}</p>}
     {!busy && entries.length === 0 && <p>No glossary entries yet.</p>}
     {entries.map(entry => <article key={entry.id}>

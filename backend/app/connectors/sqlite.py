@@ -1,6 +1,7 @@
 """Read-only SQLite connector. Source authorization is enforced by the registry."""
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 import time
@@ -160,7 +161,11 @@ class SQLiteConnector:
                 code = ErrorCode.SQL_SYNTAX
             else:
                 code = ErrorCode.SQL_POLICY
-            raise ConnectorError(code, "query failed") from exc
+            hint = "query failed"
+            if code == ErrorCode.SQL_SYNTAX:
+                match = re.fullmatch(r"(no such column|no such table): ([\w.]+)", str(exc))
+                hint = match[0][:200] if match else "Check SQL syntax, table names and column references."
+            raise ConnectorError(code, hint) from exc
         finally:
             with self._lock:
                 self._active.pop(request.execution_id, None)

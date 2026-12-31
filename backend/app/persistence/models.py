@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean,
+    BigInteger, Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -83,6 +83,8 @@ class User(Base):
 
 class Membership(Base):
     __tablename__ = "memberships"
+    memory_settings: Mapped[dict] = mapped_column(JSON, nullable=False, server_default="{}")
+    memory_revision: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
     __table_args__ = (
         UniqueConstraint("workspace_id", "user_id"),
         CheckConstraint("role IN ('owner', 'member', 'viewer', 'data_owner')", name="role"),
@@ -177,6 +179,7 @@ class SourceGrant(Base):
 
 class Conversation(Base):
     __tablename__ = "conversations"
+    memory_settings: Mapped[dict] = mapped_column(JSON, nullable=False, server_default="{}")
     __table_args__ = (
         ForeignKeyConstraint(["workspace_id", "user_id"], ["memberships.workspace_id", "memberships.user_id"],
                              name="fk_conversations_membership", ondelete="CASCADE"),
@@ -215,8 +218,25 @@ class ConversationMessage(Base):
     conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     role: Mapped[str] = mapped_column(Text, nullable=False)
+    memory_command: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     content: Mapped[str] = mapped_column(Text, nullable=False)
     source_access: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    historical_citations: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class MemoryFact(Base):
+    __tablename__ = "memory_facts"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    bucket: Mapped[str] = mapped_column(Text, nullable=False)
+    key: Mapped[str] = mapped_column(Text, nullable=False)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    source_message_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("conversation_messages.id", ondelete="CASCADE"))
+    supersedes_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("memory_facts.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -308,7 +328,7 @@ class InvestigationRun(Base):
         ForeignKeyConstraint(["conversation_id", "workspace_id", "user_id"],
                              ["conversations.id", "conversations.workspace_id", "conversations.user_id"],
                              name="fk_investigation_runs_conversation_owner", ondelete="CASCADE"),
-        CheckConstraint("status IN ('running', 'complete', 'failed', 'cancelled')", name="status"),
+        CheckConstraint("status IN ('running', 'complete', 'partial', 'failed', 'cancelled')", name="status"),
         Index("ix_investigation_runs_workspace_status", "workspace_id", "status"),
         Index("ix_investigation_runs_workspace_started_at", "workspace_id", "started_at"),
         Index("ix_investigation_runs_conversation_started", "conversation_id", "started_at"),
@@ -473,7 +493,7 @@ class RuleContract(Base):
         ForeignKeyConstraint(["source_id", "workspace_id"], ["sources.id", "sources.workspace_id"],
                              name="fk_rule_contracts_source_workspace", ondelete="CASCADE"),
         UniqueConstraint("source_id", "rule_key", "version"),
-        CheckConstraint("status IN ('draft', 'validated', 'approved', 'rejected')", name="status"),
+        CheckConstraint("status IN ('draft', 'validated', 'approved', 'rejected', 'revision_requested')", name="status"),
     )
     id: Mapped[uuid.UUID] = _uuid_pk()
     source_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
@@ -483,6 +503,7 @@ class RuleContract(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     specification: Mapped[dict] = mapped_column(JSON, nullable=False)
+    evidence: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     validation: Mapped[dict | None] = mapped_column(JSON)
     approval: Mapped[dict | None] = mapped_column(JSON)
     submission: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
@@ -494,9 +515,11 @@ class GroupingRun(Base):
     __tablename__ = "grouping_runs"
     __table_args__ = (
         CheckConstraint("status IN ('review', 'approved', 'rejected')", name="status"),
+        UniqueConstraint("contract_id", "batch_id", name="uq_grouping_run_contract_batch"),
     )
     id: Mapped[uuid.UUID] = _uuid_pk()
     contract_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("rule_contracts.id", ondelete="CASCADE"), index=True)
+    batch_id: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     original: Mapped[dict] = mapped_column(JSON, nullable=False)
     review: Mapped[list[dict]] = mapped_column(JSON, nullable=False)

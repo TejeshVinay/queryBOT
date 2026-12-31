@@ -1,0 +1,1113 @@
+[
+  {
+    "table": "HumanResources.Department",
+    "definition": "One department and its organizational group.",
+    "columns": {
+      "DepartmentID": "Identifier of an organizational department.",
+      "Name": "Department name.",
+      "GroupName": "Organizational group containing the department.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "HumanResources.Employee",
+    "definition": "One employee and their current employment attributes.",
+    "columns": {
+      "BusinessEntityID": "Employee identifier shared with the associated person record.",
+      "NationalIDNumber": "Government-issued employee identification number.",
+      "LoginID": "Employee account name used for sign-in.",
+      "OrganizationNode": "Position of the employee in the organizational hierarchy.",
+      "OrganizationLevel": "Depth of the employee position in the reporting hierarchy.",
+      "JobTitle": "Job title held by the employee.",
+      "BirthDate": "Employee date of birth.",
+      "MaritalStatus": "Employee marital status code.",
+      "Gender": "Recorded employee gender code.",
+      "HireDate": "Date the employee joined the organization.",
+      "SalariedFlag": "Whether the employee is salaried rather than hourly.",
+      "VacationHours": "Available vacation hours recorded for the employee.",
+      "SickLeaveHours": "Available sick leave hours recorded for the employee.",
+      "CurrentFlag": "Whether the employee is currently active.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "HumanResources.EmployeeDepartmentHistory",
+    "definition": "An employee assignment to a department and shift for an effective period.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "DepartmentID": "Identifier of an organizational department.",
+      "ShiftID": "Identifier of a work shift.",
+      "StartDate": "First effective date of this record.",
+      "EndDate": "Last effective date of this record, with null indicating an open period where applicable.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "HumanResources.EmployeePayHistory",
+    "definition": "An employee pay rate effective from a given date.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "RateChangeDate": "Effective date of the pay rate.",
+      "Rate": "Hourly pay rate effective from the change date.",
+      "PayFrequency": "Pay schedule code indicating monthly or biweekly payment.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "HumanResources.JobCandidate",
+    "definition": "A job applicant and their r\u00e9sum\u00e9.",
+    "columns": {
+      "JobCandidateID": "Identifier of a job application record.",
+      "BusinessEntityID": "Employee identity linked to the applicant when hired.",
+      "Resume": "Structured r\u00e9sum\u00e9 information supplied by the applicant.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "HumanResources.Shift",
+    "definition": "A work shift and its scheduled hours.",
+    "columns": {
+      "ShiftID": "Identifier of a work shift.",
+      "Name": "Work shift name.",
+      "StartTime": "Scheduled clock time when a shift begins.",
+      "EndTime": "Scheduled clock time when a shift ends.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "HumanResources.vEmployee",
+    "definition": "Employee contact and address details. Multiple contact records can repeat an employee.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "Title": "Courtesy title or honorific of the person.",
+      "FirstName": "Given name of the person.",
+      "MiddleName": "Middle name or initial of the person.",
+      "LastName": "Family name of the person.",
+      "Suffix": "Suffix appended to the name.",
+      "JobTitle": "Job title held by the employee.",
+      "PhoneNumber": "Telephone number associated with the person.",
+      "PhoneNumberType": "Description of the telephone number type.",
+      "EmailAddress": "Email address for the person or reviewer.",
+      "EmailPromotion": "Email promotion preference code, distinguishing no offers, company offers and partner offers.",
+      "AddressLine1": "Primary street address line.",
+      "AddressLine2": "Additional address details such as unit or suite.",
+      "City": "City or locality of the address.",
+      "StateProvinceName": "State or province name for the address.",
+      "PostalCode": "Postal routing code for the address.",
+      "CountryRegionName": "Country or region name for the address.",
+      "AdditionalContactInfo": "Additional contact information in structured form."
+    }
+  },
+  {
+    "table": "HumanResources.vEmployeeDepartment",
+    "definition": "Current employee department assignment.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "Title": "Courtesy title or honorific of the person.",
+      "FirstName": "Given name of the person.",
+      "MiddleName": "Middle name or initial of the person.",
+      "LastName": "Family name of the person.",
+      "Suffix": "Suffix appended to the name.",
+      "JobTitle": "Job title held by the employee.",
+      "Department": "Department name for the employee assignment.",
+      "GroupName": "Organizational group containing the department.",
+      "StartDate": "First effective date of this record."
+    }
+  },
+  {
+    "table": "HumanResources.vEmployeeDepartmentHistory",
+    "definition": "Employee department and shift assignments over time.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "Title": "Courtesy title or honorific of the person.",
+      "FirstName": "Given name of the person.",
+      "MiddleName": "Middle name or initial of the person.",
+      "LastName": "Family name of the person.",
+      "Suffix": "Suffix appended to the name.",
+      "Shift": "Work shift name for an employee assignment.",
+      "Department": "Department name for the employee assignment.",
+      "GroupName": "Organizational group containing the department.",
+      "StartDate": "First effective date of this record.",
+      "EndDate": "Last effective date of this record, with null indicating an open period where applicable."
+    }
+  },
+  {
+    "table": "Person.Address",
+    "definition": "A postal address and its geographic identifiers.",
+    "columns": {
+      "AddressID": "Identifier of a postal address.",
+      "AddressLine1": "Primary street address line.",
+      "AddressLine2": "Additional address details such as unit or suite.",
+      "City": "City or locality of the address.",
+      "StateProvinceID": "Identifier of the state or province.",
+      "PostalCode": "Postal routing code for the address.",
+      "SpatialLocation": "Geographic point associated with the address.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.AddressType",
+    "definition": "A classification of address usage.",
+    "columns": {
+      "AddressTypeID": "Identifier of the purpose of the address.",
+      "Name": "Address usage label.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.BusinessEntity",
+    "definition": "Common identity for a person, store or vendor.",
+    "columns": {
+      "BusinessEntityID": "Common identifier for a person, store or vendor.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.BusinessEntityAddress",
+    "definition": "An entity's association with an address for a specific purpose.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "AddressID": "Identifier of a postal address.",
+      "AddressTypeID": "Identifier of the purpose of the address.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.BusinessEntityContact",
+    "definition": "A person serving as a contact for a business entity in a specific role.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "PersonID": "Person acting as the business contact.",
+      "ContactTypeID": "Identifier of the role of the contact.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.ContactType",
+    "definition": "A business contact role.",
+    "columns": {
+      "ContactTypeID": "Identifier of the role of the contact.",
+      "Name": "Name of the business contact role.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.CountryRegion",
+    "definition": "A country or region.",
+    "columns": {
+      "CountryRegionCode": "Code identifying a country or region.",
+      "Name": "Country or region name.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.EmailAddress",
+    "definition": "An email address linked to a person.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "EmailAddressID": "Identifier of the email address entry.",
+      "EmailAddress": "Email address for the person or reviewer.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.Password",
+    "definition": "Password verification record for a person.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "PasswordHash": "Stored password verification digest.",
+      "PasswordSalt": "Salt associated with the stored password digest.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.Person",
+    "definition": "Personal identity, name and contact preferences.",
+    "columns": {
+      "BusinessEntityID": "Person identifier shared with the business entity record.",
+      "PersonType": "Code indicating the role of the person in the business.",
+      "NameStyle": "Flag indicating the preferred ordering of personal name components.",
+      "Title": "Courtesy title or honorific of the person.",
+      "FirstName": "Given name of the person.",
+      "MiddleName": "Middle name or initial of the person.",
+      "LastName": "Family name of the person.",
+      "Suffix": "Suffix appended to the name.",
+      "EmailPromotion": "Email promotion preference code, distinguishing no offers, company offers and partner offers.",
+      "AdditionalContactInfo": "Additional contact information in structured form.",
+      "Demographics": "Structured demographic information about the person.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.PersonPhone",
+    "definition": "A person's telephone number and its type.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "PhoneNumber": "Telephone number associated with the person.",
+      "PhoneNumberTypeID": "Identifier of the telephone number classification.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.PhoneNumberType",
+    "definition": "A telephone number classification.",
+    "columns": {
+      "PhoneNumberTypeID": "Identifier of the telephone number classification.",
+      "Name": "Telephone number classification label.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.StateProvince",
+    "definition": "A state or province and its territory assignment.",
+    "columns": {
+      "StateProvinceID": "Identifier of the state or province.",
+      "StateProvinceCode": "Abbreviated state or province code.",
+      "CountryRegionCode": "Code identifying a country or region.",
+      "IsOnlyStateProvinceFlag": "Whether the country or region has just one state or province record.",
+      "Name": "Full state or province name.",
+      "TerritoryID": "Sales territory covering the state or province.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Person.vStateProvinceCountryRegion",
+    "definition": "State or province with its country and sales territory.",
+    "columns": {
+      "StateProvinceID": "Identifier of the state or province.",
+      "StateProvinceCode": "Abbreviated state or province code.",
+      "IsOnlyStateProvinceFlag": "Whether the country or region has just one state or province record.",
+      "StateProvinceName": "State or province name for the address.",
+      "TerritoryID": "Identifier of the sales territory.",
+      "CountryRegionCode": "Code identifying a country or region.",
+      "CountryRegionName": "Country or region name for the address."
+    }
+  },
+  {
+    "table": "Production.BillOfMaterials",
+    "definition": "A parent-component relationship during an effective period. Each row describes one step in an assembly.",
+    "columns": {
+      "BillOfMaterialsID": "Identifier of a bill-of-materials relationship.",
+      "ProductAssemblyID": "Parent product assembled from the component. Null marks a root entry.",
+      "ComponentID": "Product identifier of the child component.",
+      "StartDate": "Date this parent-component relationship becomes effective.",
+      "EndDate": "Last date this relationship is effective. Null means it remains open.",
+      "UnitMeasureCode": "Code for the unit in which the quantity is expressed.",
+      "BOMLevel": "Stored depth of the component in the bill of materials.",
+      "PerAssemblyQty": "Quantity of this component per unit of its immediate parent. Multiply along paths for a finished product.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.Culture",
+    "definition": "A language or locale for product content.",
+    "columns": {
+      "CultureID": "Language or locale code for localized product information.",
+      "Name": "Language or locale name.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.Document",
+    "definition": "A document or folder in the manufacturing document hierarchy.",
+    "columns": {
+      "DocumentNode": "Hierarchical identifier locating the document or folder.",
+      "DocumentLevel": "Depth of the document in its folder hierarchy.",
+      "Title": "Title of the document or folder.",
+      "Owner": "Employee identifier of the document owner.",
+      "FolderFlag": "Whether the record represents a folder.",
+      "FileName": "Original document file name.",
+      "FileExtension": "File type suffix of the document.",
+      "Revision": "Document revision label.",
+      "ChangeNumber": "Version sequence for changes to the document.",
+      "Status": "Document approval or publication status.",
+      "DocumentSummary": "Short description of the document contents.",
+      "Document": "Binary content of the document.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.Illustration",
+    "definition": "A product illustration.",
+    "columns": {
+      "IllustrationID": "Identifier of a product illustration.",
+      "Diagram": "Structured diagram data for the illustration.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.Location",
+    "definition": "A production or inventory location and its operating rates.",
+    "columns": {
+      "LocationID": "Identifier of a manufacturing or inventory location.",
+      "Name": "Production or inventory location name.",
+      "CostRate": "Hourly cost rate assigned to the production location.",
+      "Availability": "Recorded work capacity in hours at this location.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.Product",
+    "definition": "A product variant with current prices, costs, stock targets and classification.",
+    "columns": {
+      "ProductID": "Identifier of the product in the product master.",
+      "Name": "Display name of the product variant.",
+      "ProductNumber": "Business-facing product code or SKU.",
+      "MakeFlag": "Whether the product is manufactured internally rather than purchased.",
+      "FinishedGoodsFlag": "Whether the product is a finished good.",
+      "Color": "Product color.",
+      "SafetyStockLevel": "Target minimum buffer stock in units.",
+      "ReorderPoint": "Inventory level that triggers replenishment.",
+      "StandardCost": "Current standard unit cost in the product master. Use cost history for past orders.",
+      "ListPrice": "Published unit price before transaction discounts.",
+      "Size": "Product size designation.",
+      "SizeUnitMeasureCode": "Unit of measurement for product size.",
+      "WeightUnitMeasureCode": "Unit of measurement for product weight.",
+      "Weight": "Product weight in its recorded weight unit.",
+      "DaysToManufacture": "Expected number of days required to make the product.",
+      "ProductLine": "Code identifying the product line.",
+      "Class": "Product class code indicating its market tier.",
+      "Style": "Product style or intended audience code.",
+      "ProductSubcategoryID": "Identifier of the more specific product group within a category.",
+      "ProductModelID": "Identifier of the design or model shared by product variants.",
+      "SellStartDate": "Date the product became available for sale.",
+      "SellEndDate": "Date the product ceased to be available for sale.",
+      "DiscontinuedDate": "Date the product was discontinued.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductCategory",
+    "definition": "A broad product category.",
+    "columns": {
+      "ProductCategoryID": "Identifier of the broad product category.",
+      "Name": "Broad product category name.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductCostHistory",
+    "definition": "A product's historical standard unit cost during an effective period.",
+    "columns": {
+      "ProductID": "Identifier of the product in the product master.",
+      "StartDate": "First effective date for this product cost.",
+      "EndDate": "Last effective date for this cost. Null means no recorded end.",
+      "StandardCost": "Historical standard cost per unit effective on the order date. Multiply by sales line quantity for estimated cost.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductDescription",
+    "definition": "Descriptive text for a product model.",
+    "columns": {
+      "ProductDescriptionID": "Identifier of a product description.",
+      "Description": "Text describing the product model.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductDocument",
+    "definition": "A product linked to a document.",
+    "columns": {
+      "ProductID": "Identifier of the product in the product master.",
+      "DocumentNode": "Hierarchical identifier locating the document or folder.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductInventory",
+    "definition": "Available inventory snapshot by product and location. No historical balance date is provided.",
+    "columns": {
+      "ProductID": "Identifier of the product in the product master.",
+      "LocationID": "Identifier of a manufacturing or inventory location.",
+      "Shelf": "Storage shelf at the inventory location.",
+      "Bin": "Storage bin within the shelf.",
+      "Quantity": "Available units at this product-location record. Sum across locations for the current snapshot.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductListPriceHistory",
+    "definition": "A product's list price during an effective period.",
+    "columns": {
+      "ProductID": "Identifier of the product in the product master.",
+      "StartDate": "First effective date of this record.",
+      "EndDate": "Last effective date of this record, with null indicating an open period where applicable.",
+      "ListPrice": "Published unit price for the effective period before discounts.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductModel",
+    "definition": "A product design shared by variants.",
+    "columns": {
+      "ProductModelID": "Identifier of the design or model shared by product variants.",
+      "Name": "Product model name.",
+      "CatalogDescription": "Structured product model information used in catalogs.",
+      "Instructions": "Structured manufacturing instructions for the model.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductModelIllustration",
+    "definition": "A model linked to an illustration.",
+    "columns": {
+      "ProductModelID": "Identifier of the design or model shared by product variants.",
+      "IllustrationID": "Identifier of a product illustration.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductModelProductDescriptionCulture",
+    "definition": "A model linked to a description for a specific language.",
+    "columns": {
+      "ProductModelID": "Identifier of the design or model shared by product variants.",
+      "ProductDescriptionID": "Identifier of a product description.",
+      "CultureID": "Language or locale code for localized product information.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductPhoto",
+    "definition": "A photograph and its thumbnail.",
+    "columns": {
+      "ProductPhotoID": "Identifier of a product photograph.",
+      "ThumbNailPhoto": "Binary content of the thumbnail image.",
+      "ThumbnailPhotoFileName": "File name of the thumbnail image.",
+      "LargePhoto": "Binary content of the full-size product image.",
+      "LargePhotoFileName": "File name of the full-size image.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductProductPhoto",
+    "definition": "A product linked to an image.",
+    "columns": {
+      "ProductID": "Identifier of the product in the product master.",
+      "ProductPhotoID": "Identifier of a product photograph.",
+      "Primary": "Whether this photo is the primary image for the product.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductReview",
+    "definition": "A customer review of a product.",
+    "columns": {
+      "ProductReviewID": "Identifier of a product review.",
+      "ProductID": "Identifier of the product in the product master.",
+      "ReviewerName": "Name supplied by the reviewer.",
+      "ReviewDate": "Date of the product review.",
+      "EmailAddress": "Email address for the person or reviewer.",
+      "Rating": "Numeric product rating supplied by the reviewer.",
+      "Comments": "Free-text review comments.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ProductSubcategory",
+    "definition": "A product subcategory within a broader category.",
+    "columns": {
+      "ProductSubcategoryID": "Identifier of the more specific product group within a category.",
+      "ProductCategoryID": "Identifier of the broad product category.",
+      "Name": "Name of the product group within a category.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.ScrapReason",
+    "definition": "A classification of production scrap.",
+    "columns": {
+      "ScrapReasonID": "Identifier of the reason for scrapping units.",
+      "Name": "Description of the reason for production scrap.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.TransactionHistory",
+    "definition": "A recorded inventory movement associated with an order.",
+    "columns": {
+      "TransactionID": "Identifier of an inventory transaction.",
+      "ProductID": "Identifier of the product in the product master.",
+      "ReferenceOrderID": "Identifier of the originating sales, purchase or work order.",
+      "ReferenceOrderLineID": "Line identifier on the originating order when applicable.",
+      "TransactionDate": "Date the inventory transaction was recorded.",
+      "TransactionType": "Code for the originating transaction, such as sale, purchase or work order.",
+      "Quantity": "Units involved in the inventory transaction.",
+      "ActualCost": "Recorded cost of the transaction.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.TransactionHistoryArchive",
+    "definition": "Archived inventory movements associated with historical orders.",
+    "columns": {
+      "TransactionID": "Identifier of an inventory transaction.",
+      "ProductID": "Identifier of the product in the product master.",
+      "ReferenceOrderID": "Identifier of the originating sales, purchase or work order.",
+      "ReferenceOrderLineID": "Line identifier on the originating order when applicable.",
+      "TransactionDate": "Date the inventory transaction was recorded.",
+      "TransactionType": "Code for the originating transaction, such as sale, purchase or work order.",
+      "Quantity": "Units involved in the archived inventory transaction.",
+      "ActualCost": "Recorded cost of the transaction.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.UnitMeasure",
+    "definition": "A unit of measurement.",
+    "columns": {
+      "UnitMeasureCode": "Code for the unit in which the quantity is expressed.",
+      "Name": "Full unit of measurement name.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.WorkOrder",
+    "definition": "A manufacturing order for a product, including completed and scrapped quantities.",
+    "columns": {
+      "WorkOrderID": "Identifier of the manufacturing work order.",
+      "ProductID": "Identifier of the product in the product master.",
+      "OrderQty": "Number of units requested for production.",
+      "StockedQty": "Units added to stock after losses or rejection.",
+      "ScrappedQty": "Units scrapped during production.",
+      "StartDate": "Date production began.",
+      "EndDate": "Date production ended, if recorded.",
+      "DueDate": "Target completion date for the manufacturing order.",
+      "ScrapReasonID": "Identifier of the reason for scrapping units.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.WorkOrderRouting",
+    "definition": "One operation in a manufacturing order and its scheduled and actual performance.",
+    "columns": {
+      "WorkOrderID": "Identifier of the manufacturing work order.",
+      "ProductID": "Identifier of the product in the product master.",
+      "OperationSequence": "Sequence number of the manufacturing operation.",
+      "LocationID": "Identifier of a manufacturing or inventory location.",
+      "ScheduledStartDate": "Planned start of the operation.",
+      "ScheduledEndDate": "Planned completion of the operation.",
+      "ActualStartDate": "Recorded start of the operation.",
+      "ActualEndDate": "Recorded completion of the operation.",
+      "ActualResourceHrs": "Resource hours actually consumed by the operation.",
+      "PlannedCost": "Budgeted cost of the manufacturing operation.",
+      "ActualCost": "Actual cost incurred for this manufacturing operation.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Production.vProductAndDescription",
+    "definition": "Product with a localized model description. Multiple languages may repeat a product.",
+    "columns": {
+      "ProductID": "Identifier of the product in the product master.",
+      "Name": "Product variant name.",
+      "ProductModel": "Name of the product model.",
+      "CultureID": "Language or locale code for localized product information.",
+      "Description": "Localized description of the product model."
+    }
+  },
+  {
+    "table": "Purchasing.ProductVendor",
+    "definition": "A supplier-product pairing with purchasing terms and lead times.",
+    "columns": {
+      "ProductID": "Identifier of the product in the product master.",
+      "BusinessEntityID": "Vendor identifier linking purchasing terms to Purchasing.Vendor.",
+      "AverageLeadTime": "Average supplier lead time in days for this vendor-product pair.",
+      "StandardPrice": "Supplier's standard purchase price per unit.",
+      "LastReceiptCost": "Unit cost at the most recent recorded receipt.",
+      "LastReceiptDate": "Date of the most recent recorded receipt for this vendor-product pair.",
+      "MinOrderQty": "Minimum permitted order quantity for this supplier and product.",
+      "MaxOrderQty": "Maximum permitted order quantity for this supplier and product.",
+      "OnOrderQty": "Outstanding quantity on order from this supplier.",
+      "UnitMeasureCode": "Code for the unit in which the quantity is expressed.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Purchasing.PurchaseOrderDetail",
+    "definition": "A purchase order line with ordered, received and rejected quantities.",
+    "columns": {
+      "PurchaseOrderID": "Identifier of the purchase order.",
+      "PurchaseOrderDetailID": "Identifier of a line within a purchase order.",
+      "DueDate": "Date the purchased items are due from the vendor.",
+      "OrderQty": "Number of units ordered from the vendor.",
+      "ProductID": "Identifier of the product in the product master.",
+      "UnitPrice": "Transaction price per unit before any line discount.",
+      "LineTotal": "Ordered merchandise value for the purchase line, calculated from ordered units and purchase price.",
+      "ReceivedQty": "Quantity received against the purchase order line.",
+      "RejectedQty": "Received quantity rejected during inspection.",
+      "StockedQty": "Units added to stock after losses or rejection.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Purchasing.PurchaseOrderHeader",
+    "definition": "One purchase order with supplier, shipment and total charges.",
+    "columns": {
+      "PurchaseOrderID": "Identifier of the purchase order.",
+      "RevisionNumber": "Revision counter for the order header.",
+      "Status": "Purchase order workflow state, such as pending, approved, rejected or complete.",
+      "EmployeeID": "Business entity identifier of the employee responsible for the purchase.",
+      "VendorID": "Business entity identifier of the supplier.",
+      "ShipMethodID": "Identifier of the shipping service.",
+      "OrderDate": "Date the order was placed. Use for order-period reporting.",
+      "ShipDate": "Date the vendor shipped the order. This is a shipping proxy, not an observed receipt date.",
+      "SubTotal": "Order merchandise subtotal before tax and freight. Count once per order.",
+      "TaxAmt": "Tax charged on the order, recorded once per header.",
+      "Freight": "Shipping charge recorded once per order.",
+      "TotalDue": "Total amount due including merchandise, taxes and freight.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Purchasing.ShipMethod",
+    "definition": "A shipping service and charging terms.",
+    "columns": {
+      "ShipMethodID": "Identifier of the shipping service.",
+      "Name": "Shipping service name.",
+      "ShipBase": "Base charge for the shipping method.",
+      "ShipRate": "Variable shipping charge rate per unit of weight.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Purchasing.Vendor",
+    "definition": "A supplier account and its current purchasing status.",
+    "columns": {
+      "BusinessEntityID": "Supplier identifier used by purchase orders and vendor-product records.",
+      "AccountNumber": "Business account number assigned to the customer or vendor.",
+      "Name": "Supplier company name.",
+      "CreditRating": "Vendor credit rating code, with lower values representing stronger credit.",
+      "PreferredVendorStatus": "Whether the supplier is designated as preferred.",
+      "ActiveFlag": "Whether the supplier is active.",
+      "PurchasingWebServiceURL": "Vendor purchasing service endpoint.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Purchasing.vVendorWithAddresses",
+    "definition": "Supplier address records by address type.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "Name": "Vendor company name.",
+      "AddressType": "Purpose of the address, such as billing or shipping.",
+      "AddressLine1": "Primary street address line.",
+      "AddressLine2": "Additional address details such as unit or suite.",
+      "City": "City or locality of the address.",
+      "StateProvinceName": "State or province name for the address.",
+      "PostalCode": "Postal routing code for the address.",
+      "CountryRegionName": "Country or region name for the address."
+    }
+  },
+  {
+    "table": "Purchasing.vVendorWithContacts",
+    "definition": "Supplier contacts with their communication details.",
+    "columns": {
+      "BusinessEntityID": "Vendor identifier for the contact association.",
+      "Name": "Vendor company name.",
+      "ContactType": "Business role of the contact.",
+      "Title": "Courtesy title or honorific of the person.",
+      "FirstName": "Given name of the person.",
+      "MiddleName": "Middle name or initial of the person.",
+      "LastName": "Family name of the person.",
+      "Suffix": "Suffix appended to the name.",
+      "PhoneNumber": "Telephone number associated with the person.",
+      "PhoneNumberType": "Description of the telephone number type.",
+      "EmailAddress": "Email address for the person or reviewer.",
+      "EmailPromotion": "Email promotion preference code, distinguishing no offers, company offers and partner offers."
+    }
+  },
+  {
+    "table": "Sales.CountryRegionCurrency",
+    "definition": "Currency associated with a country or region.",
+    "columns": {
+      "CountryRegionCode": "Code identifying a country or region.",
+      "CurrencyCode": "Currency code used for monetary amounts.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.CreditCard",
+    "definition": "Payment card record with its expiration details.",
+    "columns": {
+      "CreditCardID": "Identifier of the payment card record.",
+      "CardType": "Payment card brand or type.",
+      "CardNumber": "Payment card number.",
+      "ExpMonth": "Card expiration month.",
+      "ExpYear": "Card expiration year.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.Currency",
+    "definition": "Currency code and display name.",
+    "columns": {
+      "CurrencyCode": "Currency code used for monetary amounts.",
+      "Name": "Full currency name.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.CurrencyRate",
+    "definition": "Daily exchange rate for a currency pair.",
+    "columns": {
+      "CurrencyRateID": "Identifier of the currency conversion record.",
+      "CurrencyRateDate": "Date of the exchange rate.",
+      "FromCurrencyCode": "Currency being converted.",
+      "ToCurrencyCode": "Currency into which the amount is converted.",
+      "AverageRate": "Average exchange rate on the recorded date.",
+      "EndOfDayRate": "Closing exchange rate on the recorded date.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.Customer",
+    "definition": "A sales account associated with a person or store.",
+    "columns": {
+      "CustomerID": "Identifier of the customer account placing orders.",
+      "PersonID": "Person linked to the account when it represents an individual.",
+      "StoreID": "Business entity identifier of the store customer.",
+      "TerritoryID": "Territory currently assigned to the customer account.",
+      "AccountNumber": "Business account number assigned to the customer or vendor.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.PersonCreditCard",
+    "definition": "Association between a person and a payment card.",
+    "columns": {
+      "BusinessEntityID": "Person identifier linked to the payment card.",
+      "CreditCardID": "Identifier of the payment card record.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SalesOrderDetail",
+    "definition": "One sales line with product, quantity, discount and net merchandise value.",
+    "columns": {
+      "SalesOrderID": "Identifier of the sales order.",
+      "SalesOrderDetailID": "Identifier of a line within a sales order.",
+      "CarrierTrackingNumber": "Carrier tracking reference for the shipment.",
+      "OrderQty": "Number of units sold on this line.",
+      "ProductID": "Identifier of the product in the product master.",
+      "SpecialOfferID": "Promotion associated with the product on this line.",
+      "UnitPrice": "Sale price per unit before the line discount.",
+      "UnitPriceDiscount": "Fractional discount applied to the line unit price.",
+      "LineTotal": "Net merchandise revenue for a sales line after discount, excluding tax and freight. Equals quantity times unit price times one minus the discount fraction.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SalesOrderHeader",
+    "definition": "One sales order with customer, territory, shipment dates and order totals.",
+    "columns": {
+      "SalesOrderID": "Identifier of the sales order.",
+      "RevisionNumber": "Revision counter for the order header.",
+      "OrderDate": "Date the customer placed the order. Use this for sales periods and first-order cohorts.",
+      "DueDate": "Promised delivery date for the sales order. A ship date after this date indicates a late shipment.",
+      "ShipDate": "Recorded sales shipment date. Null indicates no recorded shipment.",
+      "Status": "Sales order processing state, including shipped and cancelled orders.",
+      "OnlineOrderFlag": "Whether the customer placed the order online.",
+      "SalesOrderNumber": "Business-facing sales order reference.",
+      "PurchaseOrderNumber": "Customer purchase order reference for the sale.",
+      "AccountNumber": "Account number recorded for the customer on this sale.",
+      "CustomerID": "Identifier of the customer account placing orders.",
+      "SalesPersonID": "Salesperson credited with the order, if assigned.",
+      "TerritoryID": "Territory credited with the sale on this order. Use this for historical sales attribution.",
+      "BillToAddressID": "Identifier of the billing address.",
+      "ShipToAddressID": "Identifier of the delivery address.",
+      "ShipMethodID": "Identifier of the shipping service.",
+      "CreditCardID": "Card record used for payment when present.",
+      "CreditCardApprovalCode": "Payment authorization reference for the card transaction.",
+      "CurrencyRateID": "Exchange rate linked to the order for currency conversion.",
+      "SubTotal": "Sum of discounted merchandise lines on the order. Excludes tax and freight. Count each order once.",
+      "TaxAmt": "Tax charged on the order, recorded once per header.",
+      "Freight": "Shipping charge recorded once per order.",
+      "TotalDue": "Total amount due including merchandise, taxes and freight.",
+      "Comment": "Free-text order note.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SalesOrderHeaderSalesReason",
+    "definition": "Association of an order with a sales reason. One order can have multiple reasons.",
+    "columns": {
+      "SalesOrderID": "Identifier of the sales order.",
+      "SalesReasonID": "Identifier of a reason associated with a sale.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SalesPerson",
+    "definition": "Salesperson with current territory, compensation and summary sales values.",
+    "columns": {
+      "BusinessEntityID": "Employee identifier of the salesperson.",
+      "TerritoryID": "Current sales territory of the salesperson.",
+      "SalesQuota": "Sales target assigned to the salesperson.",
+      "Bonus": "Bonus amount recorded for the salesperson.",
+      "CommissionPct": "Commission rate expressed as a fraction of eligible sales.",
+      "SalesYTD": "Stored sales amount for the year to date at the snapshot.",
+      "SalesLastYear": "Stored sales amount for the prior year at the snapshot.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SalesPersonQuotaHistory",
+    "definition": "Sales target for a salesperson and quota period.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "QuotaDate": "Date identifying the quota period.",
+      "SalesQuota": "Sales target for the specified historical quota period.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SalesReason",
+    "definition": "A reason recorded for a sale.",
+    "columns": {
+      "SalesReasonID": "Identifier of a reason associated with a sale.",
+      "Name": "Description of the reason for a sale.",
+      "ReasonType": "Classification of the sales reason.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SalesTaxRate",
+    "definition": "Sales tax rate for a jurisdiction and tax type.",
+    "columns": {
+      "SalesTaxRateID": "Identifier of the tax rate record.",
+      "StateProvinceID": "Identifier of the state or province.",
+      "TaxType": "Code classifying the tax jurisdiction or tax type.",
+      "TaxRate": "Applicable sales tax percentage.",
+      "Name": "Descriptive name of the tax rate.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SalesTerritory",
+    "definition": "Sales territory with geography and stored summary measures.",
+    "columns": {
+      "TerritoryID": "Identifier of the sales territory.",
+      "Name": "Display name of the sales territory.",
+      "CountryRegionCode": "Code identifying a country or region.",
+      "Group": "Geographic group containing the territory.",
+      "SalesYTD": "Stored sales amount for the year to date at the snapshot.",
+      "SalesLastYear": "Stored sales amount for the prior year at the snapshot.",
+      "CostYTD": "Stored territory cost for the year to date.",
+      "CostLastYear": "Stored territory cost for the preceding year.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SalesTerritoryHistory",
+    "definition": "Salesperson territory assignment during an effective period.",
+    "columns": {
+      "BusinessEntityID": "Salesperson identifier for the territory assignment.",
+      "TerritoryID": "Territory assigned to the salesperson during this period.",
+      "StartDate": "First effective date of this record.",
+      "EndDate": "Last effective date of this record, with null indicating an open period where applicable.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.ShoppingCartItem",
+    "definition": "Product and quantity in a shopping cart.",
+    "columns": {
+      "ShoppingCartItemID": "Identifier of an individual cart entry.",
+      "ShoppingCartID": "Identifier grouping items in a shopping cart.",
+      "Quantity": "Number of units of this product in the cart.",
+      "ProductID": "Identifier of the product in the product master.",
+      "DateCreated": "Date the item was added to the cart.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SpecialOffer",
+    "definition": "Promotion with eligibility dates, quantity limits and discount.",
+    "columns": {
+      "SpecialOfferID": "Identifier of the applicable promotional offer.",
+      "Description": "Description of the promotion and its eligibility.",
+      "DiscountPct": "Offer discount expressed as a fraction of the price.",
+      "Type": "Promotional offer classification.",
+      "Category": "Customer segment or channel targeted by the offer.",
+      "StartDate": "First effective date of this record.",
+      "EndDate": "Last effective date of this record, with null indicating an open period where applicable.",
+      "MinQty": "Minimum quantity eligible for the promotion.",
+      "MaxQty": "Maximum eligible quantity, with null indicating no maximum.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.SpecialOfferProduct",
+    "definition": "Product eligible for a specific promotion.",
+    "columns": {
+      "SpecialOfferID": "Identifier of the applicable promotional offer.",
+      "ProductID": "Identifier of the product in the product master.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.Store",
+    "definition": "Store account with its assigned salesperson and business profile.",
+    "columns": {
+      "BusinessEntityID": "Store identifier used for the associated sales account.",
+      "Name": "Store trading name.",
+      "SalesPersonID": "Business entity identifier of the assigned salesperson.",
+      "Demographics": "Structured store profile such as business size and annual sales.",
+      "rowguid": "Globally unique row identifier used for tracking or replication.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "Sales.vIndividualCustomer",
+    "definition": "Individual customer with contact and address details. A person may appear multiple times.",
+    "columns": {
+      "BusinessEntityID": "Person identifier for the individual customer, distinct from the sales account ID.",
+      "Title": "Courtesy title or honorific of the person.",
+      "FirstName": "Given name of the person.",
+      "MiddleName": "Middle name or initial of the person.",
+      "LastName": "Family name of the person.",
+      "Suffix": "Suffix appended to the name.",
+      "PhoneNumber": "Telephone number associated with the person.",
+      "PhoneNumberType": "Description of the telephone number type.",
+      "EmailAddress": "Email address for the person or reviewer.",
+      "EmailPromotion": "Email promotion preference code, distinguishing no offers, company offers and partner offers.",
+      "AddressType": "Purpose of the address, such as billing or shipping.",
+      "AddressLine1": "Primary street address line.",
+      "AddressLine2": "Additional address details such as unit or suite.",
+      "City": "City or locality of the address.",
+      "StateProvinceName": "State or province name for the address.",
+      "PostalCode": "Postal routing code for the address.",
+      "CountryRegionName": "Country or region name for the address.",
+      "Demographics": "Structured demographic information about the person."
+    }
+  },
+  {
+    "table": "Sales.vSalesPerson",
+    "definition": "Salesperson profile with contact, territory and sales summaries.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "Title": "Courtesy title or honorific of the person.",
+      "FirstName": "Given name of the person.",
+      "MiddleName": "Middle name or initial of the person.",
+      "LastName": "Family name of the person.",
+      "Suffix": "Suffix appended to the name.",
+      "JobTitle": "Job title held by the employee.",
+      "PhoneNumber": "Telephone number associated with the person.",
+      "PhoneNumberType": "Description of the telephone number type.",
+      "EmailAddress": "Email address for the person or reviewer.",
+      "EmailPromotion": "Email promotion preference code, distinguishing no offers, company offers and partner offers.",
+      "AddressLine1": "Primary street address line.",
+      "AddressLine2": "Additional address details such as unit or suite.",
+      "City": "City or locality of the address.",
+      "StateProvinceName": "State or province name for the address.",
+      "PostalCode": "Postal routing code for the address.",
+      "CountryRegionName": "Country or region name for the address.",
+      "TerritoryName": "Name of the assigned sales territory.",
+      "TerritoryGroup": "Geographic group of the assigned sales territory.",
+      "SalesQuota": "Sales target assigned to the salesperson.",
+      "SalesYTD": "Stored sales amount for the year to date at the snapshot.",
+      "SalesLastYear": "Stored sales amount for the prior year at the snapshot."
+    }
+  },
+  {
+    "table": "Sales.vStoreWithAddresses",
+    "definition": "Store address records by address type.",
+    "columns": {
+      "BusinessEntityID": "Identifier of the business entity represented by this record.",
+      "Name": "Store name.",
+      "AddressType": "Purpose of the address, such as billing or shipping.",
+      "AddressLine1": "Primary street address line.",
+      "AddressLine2": "Additional address details such as unit or suite.",
+      "City": "City or locality of the address.",
+      "StateProvinceName": "State or province name for the address.",
+      "PostalCode": "Postal routing code for the address.",
+      "CountryRegionName": "Country or region name for the address."
+    }
+  },
+  {
+    "table": "Sales.vStoreWithContacts",
+    "definition": "Store contacts with communication details.",
+    "columns": {
+      "BusinessEntityID": "Store identifier for the contact association.",
+      "Name": "Store name.",
+      "ContactType": "Business role of the contact.",
+      "Title": "Courtesy title or honorific of the person.",
+      "FirstName": "Given name of the person.",
+      "MiddleName": "Middle name or initial of the person.",
+      "LastName": "Family name of the person.",
+      "Suffix": "Suffix appended to the name.",
+      "PhoneNumber": "Telephone number associated with the person.",
+      "PhoneNumberType": "Description of the telephone number type.",
+      "EmailAddress": "Email address for the person or reviewer.",
+      "EmailPromotion": "Email promotion preference code, distinguishing no offers, company offers and partner offers."
+    }
+  },
+  {
+    "table": "dbo.AWBuildVersion",
+    "definition": "Database build and release information.",
+    "columns": {
+      "SystemInformationID": "Identifier of the database version record.",
+      "Database Version": "Version of the AdventureWorks database build.",
+      "VersionDate": "Release date of the database version.",
+      "ModifiedDate": "Last recorded modification timestamp for this row."
+    }
+  },
+  {
+    "table": "dbo.DatabaseLog",
+    "definition": "Database schema change event.",
+    "columns": {
+      "DatabaseLogID": "Identifier of a database change event.",
+      "PostTime": "Timestamp of the database change.",
+      "DatabaseUser": "Database principal responsible for the change.",
+      "Event": "Type of database change recorded.",
+      "Schema": "Schema affected by the change.",
+      "Object": "Database object affected by the change.",
+      "TSQL": "SQL statement associated with the database change.",
+      "XmlEvent": "Structured event payload describing the change."
+    }
+  },
+  {
+    "table": "dbo.ErrorLog",
+    "definition": "Recorded database error and diagnostic details.",
+    "columns": {
+      "ErrorLogID": "Identifier of a logged database error.",
+      "ErrorTime": "Timestamp of the failure.",
+      "UserName": "Database user associated with the error.",
+      "ErrorNumber": "Database engine error code.",
+      "ErrorSeverity": "Severity level of the error.",
+      "ErrorState": "Engine state code identifying the error context.",
+      "ErrorProcedure": "Routine in which the error occurred.",
+      "ErrorLine": "Line number associated with the failure.",
+      "ErrorMessage": "Diagnostic text describing the error."
+    }
+  }
+]

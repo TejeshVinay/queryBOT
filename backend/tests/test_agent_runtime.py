@@ -19,6 +19,181 @@ class Args(BaseModel):
     value: int
 
 
+def test_quality_review_can_request_another_calculation():
+    class Query(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        sql: str
+
+    def execute(_scope, args, _deadline):
+        return {"artifact_id": args.sql, "columns": ["revenue"], "rows": [[10]], "row_count": 1}
+
+    registry = ToolRegistry()
+    registry.register(Tool("execute_sql", "Query", Query, execute, lambda _: True, source_execution=True))
+    gateway = ScriptedGateway([
+        ModelResponse(None, (ToolCall("1", "execute_sql", '{"sql":"select revenue from sales"}'),)),
+        ModelResponse("Revenue is 10."),
+        ModelResponse("The requested total reconciliation is missing."),
+        ModelResponse(None, (ToolCall("2", "execute_sql", '{"sql":"select sum(revenue) from sales"}'),)),
+        ModelResponse("Revenue is 10 and reconciles to the total of 10."),
+        ModelResponse("PASS"),
+    ])
+    result = AgentRuntime(gateway, registry, track_state=True, quality=True).run(
+        scope(), [{"role": "user", "content": "Show revenue and reconcile the total."}], deadline=time.monotonic() + 5)
+    assert result.status == "complete"
+    assert result.state["semantic_review"] == "passed"
+    assert [event.get("status") for event in result.events if event.get("name") == "semantic_review"
+            and event["type"] == "tool_result"] == ["error", "success"]
+    assert len(result.state["evidence_refs"]) == 2
+
+
+def test_source_switch_clears_previous_investigation_scope():
+    class SourceArgs(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        source_id: str
+
+    registry = ToolRegistry()
+    registry.register(Tool("measure", "Measure source rows", SourceArgs, lambda *_: {"rows": [[1]]}, lambda _: True))
+    gateway = ScriptedGateway([ModelResponse(None, (ToolCall("1", "measure", '{"source_id":"second"}'),)),
+                               ModelResponse("Measured the second source.")])
+    contexts = []
+    result = AgentRuntime(gateway, registry, track_state=True).run(scope(), [{"role": "user", "content": "Measure"}],
+        deadline=time.monotonic() + 5, initial_state={"active_source_id": "first", "population": "prior rows",
+            "prior_evidence_refs": ["old"], "prior_scope": {"grain": "prior grain"}},
+        extra_context=lambda state: contexts.append(dict(state)) or [])
+    assert result.state["active_source_id"] == "second"
+    assert not ({"population", "prior_evidence_refs", "prior_scope"} & contexts[-1].keys())
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_provider_length_final_is_not_completed(stream):
+    choice = {"index": 0, "finish_reason": "length",
+              "delta" if stream else "message": {"content": "Incomplete heading ("}}
+    if stream:
+        response = httpx.Response(200, headers={"content-type": "text/event-stream"},
+                                  text=f"data: {json.dumps({'choices': [choice]})}\n\ndata: [DONE]\n\n")
+    else:
+        response = httpx.Response(200, json={"choices": [choice]})
+    gateway = OpenRouterGateway("test", "test", stream=stream,
+                                transport=httpx.MockTransport(lambda _: response))
+    result = AgentRuntime(gateway, ToolRegistry()).run(scope(), [{"role": "user", "content": "Analyze"}],
+                                                       deadline=time.monotonic() + 5)
+    assert result.status == "incomplete" and result.content is None
+
+
+def test_empty_answer_is_not_completed():
+    result = AgentRuntime(ScriptedGateway([ModelResponse("  ")]), ToolRegistry()).run(
+        scope(), [], deadline=time.monotonic() + 5)
+    assert result.status == "incomplete" and result.content is None
+
+
+def test_weighted_source_action_does_not_exceed_remaining_budget():
+    registry = ToolRegistry()
+    executed = []
+    registry.register(Tool("preview", "Preview population variants", Args,
+                           lambda *_: executed.append(True), lambda _: True,
+                           source_execution=True, source_cost=lambda args: args.value))
+    gateway = ScriptedGateway([ModelResponse(None, (ToolCall("1", "preview", '{"value":2}'),)),
+                               ModelResponse("No preview was executed.")])
+    result = AgentRuntime(gateway, registry, max_source_executions=1).run(
+        scope(), [], deadline=time.monotonic() + 5)
+    assert not executed
+    assert result.state["remaining"]["source_executions"] == 1
+    assert any(event.get("code") == ErrorCode.QUERY_CAP for event in result.events)
+
+
+def test_grouping_can_preview_when_exploration_spends_its_source_allowance():
+    registry = ToolRegistry()
+    actions = []
+    for name in ("execute_sql", "propose_grouping_rule"):
+        registry.register(Tool(name, name, Args,
+                               lambda _, args, __, name=name: actions.append((name, args.value)) or {"artifact_id": "a"},
+                               lambda _: True, source_execution=True))
+    gateway = ScriptedGateway([
+        ModelResponse(None, (ToolCall("1", "execute_sql", '{"value":1}'), ToolCall("2", "execute_sql", '{"value":2}'))),
+        ModelResponse(None, (ToolCall("3", "propose_grouping_rule", '{"value":3}'),)),
+        ModelResponse("Review the candidate."),
+    ])
+    AgentRuntime(gateway, registry, track_state=True, max_source_executions=2).run(
+        scope(), [{"role": "user", "content": "Discover related alerts and propose a grouping rule."}],
+        deadline=time.monotonic() + 5)
+    assert actions == [("execute_sql", 1), ("propose_grouping_rule", 3)]
+
+
+def test_failed_source_actions_do_not_yield_a_successful_investigation():
+    registry = ToolRegistry()
+    def unavailable(*_):
+        raise AppError(ErrorCode.SOURCE_UNAVAILABLE, "Unavailable")
+    registry.register(Tool("measure", "Measure", Args, unavailable, lambda _: True, source_execution=True))
+    gateway = ScriptedGateway([ModelResponse(None, (ToolCall("1", "measure", '{"value":1}'),)),
+                               ModelResponse("The measurement is 42.")])
+    result = AgentRuntime(gateway, registry).run(scope(), [], deadline=time.monotonic() + 5)
+    assert result.status == "incomplete" and result.content is None
+
+
+def test_failed_synthesis_checkpoints_all_spent_model_decisions():
+    from copy import deepcopy
+
+    registry = ToolRegistry()
+    registry.register(Tool("measure", "Measure", Args,
+                           lambda *_: {"artifact_id": "sample"}, lambda _: True))
+    truncated = ModelResponse("Fragment", usage={"total_tokens": 2000}, finish_reason="length")
+    gateway = ScriptedGateway([ModelResponse(None, (ToolCall("1", "measure", '{"value":1}'),)),
+                               truncated, truncated])
+    saves = []
+    result = AgentRuntime(gateway, registry).run(scope(), [], deadline=time.monotonic() + 5,
+                                                 checkpoint=lambda state: saves.append(deepcopy(state)))
+    assert result.status == "incomplete"
+    assert saves[-1]["decisions_used"] == 3
+    assert saves[-1]["tokens_used"] >= 4000
+    assert all(item.get("content") != "Fragment" for item in saves[-1]["messages"])
+
+
+def test_near_token_limit_reserves_a_tool_free_summary():
+    registry = ToolRegistry()
+    registry.register(Tool("measure", "Measure the population " * 75, Args,
+                           lambda *_: {"artifact_id": "sample", "count": 4}, lambda _: True))
+    gateway = ScriptedGateway([
+        ModelResponse(None, (ToolCall("measure", "measure", '{"value":1}'),), {"total_tokens": 4450}),
+        ModelResponse("Measured four; remaining hypotheses were not tested."),
+    ])
+    result = AgentRuntime(gateway, registry, max_total_tokens=5200, synthesis_output_tokens=256).run(
+        scope(), [{"role": "user", "content": "Measure"}], deadline=time.monotonic() + 5)
+    assert result.status == "complete"
+    assert result.state["termination_reason"] == "budget_synthesis"
+    assert gateway.requests[1][1] == []
+
+
+def test_invalid_tool_arguments_offer_safe_repair_and_deduplicate():
+    registry = ToolRegistry()
+    registry.register(Tool("measure", "Measure the population", Args, lambda *_: 4, lambda _: True))
+    argument = '{"value":"private invalid data"}'
+    gateway = ScriptedGateway([
+        ModelResponse(None, (ToolCall("first", "measure", argument), ToolCall("repeat", "measure", argument))),
+        ModelResponse("No measurement could be verified."),
+    ])
+    AgentRuntime(gateway, registry).run(scope(), [], deadline=time.monotonic() + 5)
+    errors = [json.loads(item["content"]) for item in gateway.requests[1][0] if item["role"] == "tool"]
+    assert errors[0]["details"] == [{"field": ["value"], "type": "int_type"}]
+    assert "private invalid data" not in json.dumps(errors[0])
+    assert errors[1]["error"] == "identical failed action; revise arguments or strategy"
+
+
+def test_old_artifact_observation_compacts_before_hitting_context_limit():
+    from app.agent.context import fit_context
+
+    payload = json.dumps({"artifact_id": "saved", "row_count": 80, "rows": [["x" * 600]] * 3})
+    old = {"role": "tool", "tool_call_id": "old", "content": payload}
+    recent = {"role": "tool", "tool_call_id": "new", "content": payload}
+    result = fit_context([{"role": "user", "content": "Analyze"},
+                          {"role": "assistant", "tool_calls": [{"id": "old"}]}, old,
+                          {"role": "assistant", "tool_calls": [{"id": "new"}]}, recent], [], 10000)
+    assert result is not None
+    fitted, _, _ = result
+    assert json.loads(fitted[2]["content"])["artifact_id"] == "saved"
+    assert len(fitted[2]["content"]) < len(payload)
+    assert fitted[4] == recent
+
+
 def scope():
     return RequestScope(user_id=uuid4(), workspace_id=uuid4(), roles=frozenset({Role.MEMBER}), auth_kind=AuthKind.FIXTURE)
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOCAL_ENVS = frozenset({"local", "test"})
@@ -49,6 +49,8 @@ class Settings(BaseSettings):
 
     # --- identity ---
     fixture_auth_enabled: bool = True
+    local_prototype: bool = False
+    _oracle_sessions: dict = PrivateAttr(default_factory=dict)
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None
@@ -88,6 +90,7 @@ class Settings(BaseSettings):
     upload_max_bytes: int = 26_214_400
     xlsx_uncompressed_max_bytes: int = 104_857_600
     import_max_sheets: int = 10
+    workbook_header_aliases: dict[str, str] = Field(default_factory=dict, max_length=64)
     import_max_rows: int = 100_000
     result_max_rows: int = 10_000
     result_max_bytes: int = 10_485_760
@@ -109,10 +112,16 @@ class Settings(BaseSettings):
     deep_turn_timeout_seconds: int = 180
     deep_sql_repair_limit: int = 2
     max_investigation_tokens: int = 200_000
+    synthesis_time_fraction: float = Field(default=0.25, ge=0, le=0.5)
+    synthesis_output_tokens: int = Field(default=6144, ge=0, le=8192)
     metadata_expansions_per_call: int = 2
     model_context_max_objects: int = 20
     model_context_max_columns: int = 200
     model_context_input_tokens: int = 24_000
+    recall_prefetch_enabled: bool = False
+    recall_search_attempts: int = Field(default=2, ge=1, le=4)
+    recall_search_seconds: float = Field(default=2.5, gt=0, le=15)
+    recall_answer_reserve_seconds: float = Field(default=10, gt=0, le=25)
     max_clarifications_per_turn: int = 1
     tool_output_max_bytes: int = 2_097_152
     tool_summary_max_bytes: int = 8_192
@@ -126,6 +135,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _require_secure_production_config(self) -> Self:
+        if self.local_prototype and (self.env not in LOCAL_ENVS or not self.fixture_auth_enabled):
+            raise ValueError("The prototype requires local fixture auth")
         if self.env not in LOCAL_ENVS:
             if self.fixture_auth_enabled:
                 raise ValueError("fixture_auth_enabled is allowed only when env is local or test")

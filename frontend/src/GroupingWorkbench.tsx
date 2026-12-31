@@ -1,13 +1,21 @@
 import { FormEvent, useEffect, useState } from "react";
 
-export type WorkbookRule = { importId: string; position: number; key: string; description: string };
+export type WorkbookRule = { importId: string; position: number; key: string; description: string; fields?: Record<string, string> };
 type Source = { id: string; alias: string; display_name: string | null };
 type Scalar = string | number | boolean | null;
 type Parameter = { name: string; choices: Exclude<Scalar, null>[] };
 type Validation = { eligible: number; grouped: number; coverage: number | null; sql: string;
+  binds?: Record<string, Scalar>; samples?: unknown[]; unmatched_samples?: unknown[]; limitations?: string;
+  membership_sha256?: string; input_sha256?: string; validated_at?: string; group_count?: number;
+  expected_outcome?: { status: string; checks: Record<string, unknown>; description?: string };
   variants?: { eligible: number; grouped: number; coverage: number | null; parameters: Record<string, Scalar> }[] };
 type Condition = { column: string; equals: Scalar; comparison?: string; parameter?: string | null };
 type Specification = {
+  timestamp_column?: string | null; requirement?: string | null; rationale?: string | null;
+  investigation_id?: string | null; evidence_ids?: string[]; revision_of?: string;
+  membership?: { column: string; points: [number, number][]; threshold: number } | null;
+  workbook_confirmed?: boolean; outcome_explanation?: string | null;
+  output_fields?: Record<string, string> | null;
   rule_key: string; description: string; table: string; record_id: string; keys: string[];
   schema_name?: string | null;
   eligibility: Condition[];
@@ -15,6 +23,7 @@ type Specification = {
   minimum_coverage_percent?: number | null;
   feedback_run_id?: string | null;
   discovery_id?: string | null;
+  validation_artifact_id?: string | null;
   window?: { column: string; anchor: string; seconds: number } | null;
   text_match?: { column: string; threshold_percent: number; linkage: "connected_components" } | null;
   semantic_match?: { vector_column: string; provenance: string; dimensions: number; threshold_percent: number;
@@ -22,19 +31,29 @@ type Specification = {
   parameter?: Parameter | null;
   lookup?: { relationship_id: string; keys: string[] } | null;
 };
-export type RuleProposal = { source_id: string; draft: Specification };
+type CandidatePreview = { status: "previewed" | "preview_failed"; code?: string; variants?: (Validation & {
+  group_count: number; unmatched: number; parameters: Record<string, Scalar> })[] };
+export type RuleProposal = { source_id: string; draft: Specification; exact_preview?: CandidatePreview };
 type Rule = {
   id: string; rule_key: string; version: number; status: string; validation: Validation | null;
   specification: Specification;
-  submission?: { actor: string; reason: string; time: string } | null;
+  submission?: { actor: string; reason: string; time: string; comments?: Audit[]; digest?: string } | null;
+  approval?: Audit | null;
+  evidence?: { requirement?: string; rationale?: string; investigation_id?: string; conversation_id?: string;
+    workbook?: Record<string, string>;
+    discovery_questions?: { investigation_id: string; question: string }[];
+    historical_references?: unknown[]; holdout?: unknown; revision_of?: { version: number; decision: Audit };
+    queries: { id: string; method: string; sql: string; binds: unknown; analysis: unknown; columns: string[];
+      rows: unknown[][]; row_count: number; observed_at: string }[] };
 };
-type Member = { id: string; value: unknown };
-type Unmatched = Member & { reason: "missing_key" | "missing_text" | "missing_embedding" | "below_minimum" | "removed_in_review" };
+type TimeRange = { start: string; end: string; timestamp_column: string };
+type Member = { id: string; value: unknown; membership?: number; membership_value?: number };
+type Unmatched = Member & { reason: "missing_key" | "missing_text" | "missing_embedding" | "below_minimum" | "removed_in_review" | "missing_membership_value" | "below_membership_threshold" };
 type Group = { id: string; key: [string, unknown][]; members: Member[]; member_count: number;
   next_member_offset: number | null };
 type Audit = { action: string; reason: string; actor: string; time: string };
 type Run = {
-  id: string; status: string; groups: Group[]; original: { groups: Group[] }; audit: Audit[]; rule: Rule;
+  id: string; status: string; groups: Group[]; original: { groups: Group[]; range?: TimeRange }; audit: Audit[]; rule: Rule;
   coverage: number | null; eligible: number; grouped: number;
   unmatched: number; unmatched_records: Unmatched[];
   submitted: boolean;
@@ -44,6 +63,9 @@ type ReviewPolicy = { version: number; reviewers: string[]; approvers: string[];
 type Permissions = { draft: boolean; review: boolean; approve: boolean; submit: boolean;
   manage: boolean; submission_required: boolean; policy?: ReviewPolicy | null };
 type RunSummary = { id: string; status: string; created_at: string };
+type BatchResult = { batch_id: string; status: string; eligible_in_any_rule: number; unmatched_in_all_rules: number;
+  range?: TimeRange; overlap_preview?: { member_id: string; candidates: { rule_id: string; group_id: string }[] }[];
+  overlapping_memberships: number; runs: { run_id: string; rule_id: string; rule_version: number }[] };
 type Props = {
   sources: Source[];
   workbookRule: WorkbookRule | null;
@@ -61,9 +83,67 @@ const unmatchedReason: Record<Unmatched["reason"], string> = {
   missing_key: "Missing grouping value",
   missing_text: "Missing usable matching text",
   missing_embedding: "Missing approved embedding",
+  missing_membership_value: "Missing numeric value",
+  below_membership_threshold: "Below the membership threshold",
   below_minimum: "Below minimum group size",
   removed_in_review: "Removed in review",
 };
+
+function ReviewDetails({ rule }: { rule: Rule }) {
+  const { evidence, validation, specification: spec, submission, approval } = rule;
+  const history = [
+    ...(submission ? [{ ...submission, action: "Submitted" }] : []),
+    ...(submission?.comments || []).map(comment => ({ ...comment, action: "Comment" })),
+    ...(approval ? [{ ...approval, action: rule.status.replaceAll("_", " ") }] : []),
+  ];
+  return <>
+    <div className="rule-review">
+      <div>
+        <h4>Business requirement</h4>
+        <p>{evidence?.requirement || "No original requirement supplied"}</p>
+        {evidence?.discovery_questions?.filter(entry => entry.question !== evidence.requirement).map(entry =>
+          <p key={entry.investigation_id}>{entry.question} · Investigation {entry.investigation_id}</p>)}
+        <h4>Pattern</h4><p>{spec.description}</p>
+        <h4>Rationale</h4><p>{evidence?.rationale || "No rationale supplied"}</p>
+        {evidence?.workbook && <details><summary>Workbook requirements</summary><pre>{JSON.stringify(evidence.workbook, null, 2)}</pre></details>}
+        <h4>Candidate rule</h4>
+        <p>{[spec.schema_name, spec.table].filter(Boolean).join(".")} · {spec.record_id} · {spec.keys.join(", ")}</p>
+        <p>Minimum {spec.minimum_size} alerts per group · {spec.null_keys === "exclude" ? "Exclude missing keys" : "Group missing keys"}</p>
+        <pre>{JSON.stringify(spec, null, 2)}</pre>
+        {evidence?.revision_of && <p>Revision of version {evidence.revision_of.version} · {evidence.revision_of.decision.reason}</p>}
+      </div>
+      <div>
+        <h4>Validation evidence</h4>
+        {validation && <>
+          <p>{validation.grouped} of {validation.eligible} eligible alerts grouped · {percent(validation.coverage)} coverage</p>
+          <p>{validation.group_count} groups · {validation.eligible - validation.grouped} unmatched</p>
+          <p>{validation.limitations}</p>
+          {validation.expected_outcome && <><h4>Expected outcome</h4>
+            <pre>{JSON.stringify(validation.expected_outcome, null, 2)}</pre>
+            <p>{spec.outcome_explanation}</p></>}
+          <h4>Sample alerts</h4>
+          <pre>{JSON.stringify({ grouped: validation.samples, unmatched: validation.unmatched_samples }, null, 2)}</pre>
+          <h4>Validation SQL</h4><pre>{validation.sql}</pre>
+          <pre>{JSON.stringify(validation.binds)}</pre>
+          <details><summary>Validation record</summary><pre>{JSON.stringify(validation, null, 2)}</pre></details>
+        </>}
+        {evidence?.queries.map(query => <div key={query.id}>
+          <h4>{query.method.replaceAll("_", " ")}</h4>
+          <p>{query.row_count} result rows · {query.observed_at}</p>
+          <pre>{query.sql}</pre><pre>{JSON.stringify(query.binds)}</pre>
+          <pre>{JSON.stringify([query.columns, ...query.rows], null, 2)}</pre>
+          <details><summary>Method and parameters</summary><pre>{JSON.stringify(query.analysis, null, 2)}</pre></details>
+          <p>Artifact {query.id}</p>
+        </div>)}
+        {!!evidence?.holdout && <details><summary>Holdout evidence</summary><pre>{JSON.stringify(evidence.holdout, null, 2)}</pre></details>}
+        {evidence?.investigation_id && <p>Investigation {evidence.investigation_id} · Conversation {evidence.conversation_id}</p>}
+        {!!evidence?.historical_references?.length && <pre>{JSON.stringify(evidence.historical_references, null, 2)}</pre>}
+      </div>
+    </div>
+    <h4>Review history</h4>
+    <ol>{history.map((entry, index) => <li key={index}>{entry.action} · {entry.time} · {entry.actor}<p>{entry.reason}</p></li>)}</ol>
+  </>;
+}
 
 export default function GroupingWorkbench({ sources, workbookRule, proposal, api, onInvestigate, mode = "rules" }: Props) {
   const [source, setSource] = useState(proposal?.source_id || (sources.length === 1 ? sources[0].id : ""));
@@ -77,7 +157,14 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
   const [error, setError] = useState("");
   const [permissions, setPermissions] = useState<Permissions | null>(null);
   const [feedback, setFeedback] = useState<Run | null>(null);
-  const previous = feedback?.rule.specification || (proposal?.source_id === source ? proposal.draft : undefined);
+  const [batchResult, setBatchResult] = useState<BatchResult | null>(null);
+  const [revision, setRevision] = useState<Rule | null>(null);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [timestamp, setTimestamp] = useState("");
+  const previous = revision?.specification || feedback?.rule.specification || (proposal?.source_id === source ? proposal.draft : undefined);
+  const workbook = revision?.evidence?.workbook || workbookRule?.fields;
+  const imported = !feedback && !!(previous?.import_id || workbookRule);
   const [conditions, setConditions] = useState<Condition[]>(proposal?.draft.eligibility || []);
   const base = `/sources/${source}`;
 
@@ -104,12 +191,39 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
     return api(path, { method: "POST", body: value === undefined ? undefined : JSON.stringify(value) });
   }
 
+  function period() {
+    if (!start && !end) return {};
+    if (!start || !end || start >= end) throw new Error("Choose a start and a later exclusive end in UTC.");
+    return { start: start + "Z", end: end + "Z", timestamp_column: timestamp.trim() || undefined };
+  }
+
+  const batchRules = rules.filter(rule => rule.status === "approved" && (rule.specification.parameter || start) &&
+    !rules.some(other => other.rule_key === rule.rule_key && other.status === "approved" && other.version > rule.version));
+
+  function executeBatch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void interact(async () => {
+      const selections: Record<string, Record<string, Scalar>> = {};
+      for (const rule of batchRules) {
+        const choice = String(data.get(rule.id) || "");
+        const parameter = rule.specification.parameter;
+        if (choice) selections[rule.id] = parameter ? { [parameter.name]: parameter.choices[Number(choice) - 1] } : {};
+      }
+      if (!Object.keys(selections).length) throw new Error("Choose a validated population for at least one approved rule.");
+      const result = await post(`${base}/grouping-batches`, { batch_id: String(data.get("batchId") || "").trim(), selections, ...period() }) as BatchResult;
+      setBatchResult(result);
+      setRuns(await api(`${base}/grouping-runs`) as RunSummary[]);
+    });
+  }
+
   function createDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
     void interact(async () => {
       const timeColumn = String(data.get("timeColumn") || "").trim();
+      const membershipColumn = String(data.get("membershipColumn") || "").trim();
       const textColumn = String(data.get("textColumn") || "").trim();
       const vectorColumn = String(data.get("vectorColumn") || "").trim();
       const lookupRelationship = String(data.get("lookupRelationship") || "").trim();
@@ -151,6 +265,17 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
       const draft = await post(`${base}/grouping-rules`, {
         rule_key: data.get("key"),
         description: data.get("description"),
+        requirement: String(data.get("requirement") || "").trim() || null,
+        rationale: String(data.get("rationale") || "").trim() || null,
+        workbook_confirmed: data.has("workbookConfirmed"),
+        outcome_explanation: String(data.get("outcomeExplanation") || "").trim() || null,
+        output_fields: data.get("outputFields") ? JSON.parse(String(data.get("outputFields"))) : null,
+        membership: membershipColumn ? { column: membershipColumn, points: JSON.parse(String(data.get("membershipPoints"))),
+          threshold: Number(data.get("membershipThreshold")) } : null,
+        timestamp_column: String(data.get("timestampColumn") || "").trim() || null,
+        investigation_id: previous?.investigation_id,
+        evidence_ids: previous?.evidence_ids,
+        revision_of: revision?.id,
         table: data.get("table"),
         schema_name: String(data.get("schema") || "").trim() || null,
         record_id: data.get("recordId"),
@@ -166,6 +291,7 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
         import_position: feedback ? undefined : previous?.import_position || workbookRule?.position,
         feedback_run_id: feedback?.id || previous?.feedback_run_id,
         discovery_id: String(data.get("discovery") || "").trim() || null,
+        validation_artifact_id: String(data.get("validation_artifact") || "").trim() || null,
         window: timeColumn ? { column: timeColumn, seconds: Number(data.get("windowSeconds")),
           anchor: data.get("timeAnchor") } : null,
         text_match: textColumn ? { column: textColumn, threshold_percent: Number(data.get("textThreshold")),
@@ -176,23 +302,25 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
       }) as Rule;
       setRules(current => [draft, ...current]);
       setFeedback(null);
+      setRevision(null);
       setConditions([]);
       form.reset();
     });
   }
 
-  function updateRule(rule: Rule, action: "validate" | "submit" | "approve" | "reject" | "run", parameters?: Record<string, Scalar>) {
+  function updateRule(rule: Rule, action: "validate" | "submit" | "approve" | "reject" | "run" | "request_revision" | "comment", parameters?: Record<string, Scalar>) {
     void interact(async () => {
       const path = `/grouping-rules/${rule.id}`;
       if (action === "run") {
-        const run = await post(`${path}/runs`, parameters ? { parameters } : undefined) as Run;
+        const run = await post(`${path}/runs`, { parameters, ...period() }) as Run;
         setSelected(run);
         setRuns(await api(`${base}/grouping-runs`) as RunSummary[]);
         return;
       }
       const updated = (action === "validate" ? await post(`${path}/validate`)
         : action === "submit" ? await post(`${path}/submit`, { reason })
-          : await post(`${path}/decision`, { approved: action === "approve", reason })) as Rule;
+          : action === "comment" ? await post(`${path}/comments`, { reason })
+          : await post(`${path}/decision`, { action, reason })) as Rule;
       setRules(current => current.map(item => item.id === updated.id ? updated : item));
       if (action !== "validate") setReason("");
     });
@@ -262,12 +390,37 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
     <label>Grouping datasource <select value={source} disabled={busy} onChange={event => {
       setSource(event.target.value); setRules([]); setRuns([]); setSelected(null); setRemoval(null); setReason(""); setFeedback(null);
       setPermissions(null);
+      setRevision(null); setStart(""); setEnd(""); setTimestamp("");
+      setBatchResult(null);
       setConditions(proposal?.source_id === event.target.value ? proposal.draft.eligibility : []);
     }}>
       <option value="">Choose datasource</option>
       {sources.map(item => <option key={item.id} value={item.id}>{item.display_name || item.alias}</option>)}
     </select></label>
     {error && <p role="alert">{error}</p>}
+    {mode === "rules" && permissions?.draft && rules.some(rule => rule.status === "approved") && <fieldset className="run-period">
+      <legend>Execution range · UTC</legend>
+      <label>Start inclusive <input type="datetime-local" step="1" value={start} onChange={event => setStart(event.target.value)} /></label>
+      <label>End exclusive <input type="datetime-local" step="1" value={end} onChange={event => setEnd(event.target.value)} /></label>
+      <label>Timestamp column for unmapped rules <input value={timestamp} onChange={event => setTimestamp(event.target.value)} /></label>
+      <p>Leave both dates blank to run on all eligible alerts. Alerts with missing timestamps are excluded from a dated run.</p>
+    </fieldset>}
+    {mode === "rules" && permissions?.draft && batchRules.length > 0 && <details>
+      <summary>Execute an ingestion batch</summary>
+      <form onSubmit={executeBatch} key={source}>
+        <label>Batch identifier <input name="batchId" required maxLength={255} /></label>
+        {batchRules.map(rule => <label key={rule.id}>{rule.rule_key} · Version {rule.version} · {rule.specification.parameter?.name}
+          <select name={rule.id} defaultValue=""><option value="">Exclude this rule</option>
+            {rule.specification.parameter ? rule.specification.parameter.choices.map((choice, index) =>
+              <option value={index + 1} key={index}>{String(choice)}</option>) : <option value="1">Include this rule</option>}
+          </select></label>)}
+        <button disabled={busy}>Execute approved rules</button>
+      </form>
+      {batchResult && <p role="status">Batch {batchResult.batch_id} · {batchResult.eligible_in_any_rule} eligible · {batchResult.unmatched_in_all_rules} unmatched · {batchResult.overlapping_memberships} ambiguous memberships{batchResult.overlapping_memberships > 0 ? " requiring review" : ""}.</p>}
+      {batchResult?.runs.map(run => <button key={run.run_id} onClick={() => interact(async () => {
+        setSelected(await api(`/grouping-runs/${run.run_id}`) as Run);
+      })}>{rules.find(item => item.id === run.rule_id)?.rule_key} · Version {run.rule_version}</button>)}
+    </details>}
     {permissions?.manage && <details key={source}>
       <summary>Reviewer assignments</summary>
       <form onSubmit={configureReview}>
@@ -282,14 +435,51 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
     </details>}
     {mode === "rules" && source && permissions?.draft && <>
       <h3>Draft a grouping rule</h3>
-      <form onSubmit={createDraft} key={`${source}-${workbookRule?.importId}-${workbookRule?.position}-${feedback?.id}`}>
+      {proposal?.source_id === source && proposal.exact_preview?.status === "previewed" && <div className="result-notice">
+        <strong>Exact candidate preview</strong>
+        {proposal.exact_preview.variants?.map((variant, index) => <p key={index}>
+          {Object.keys(variant.parameters).length ? `${JSON.stringify(variant.parameters)} · ` : ""}
+          {variant.group_count} groups · {variant.grouped} of {variant.eligible} eligible records grouped · {percent(variant.coverage)} coverage.
+        </p>)}
+        <p>Validate the saved version before approval. Edits require a new validation.</p>
+      </div>}
+      {proposal?.source_id === source && proposal.exact_preview?.status === "preview_failed" && <p className="result-notice">Candidate preview did not complete. Save and validate the draft before review.</p>}
+      <form onSubmit={createDraft} key={`${source}-${workbookRule?.importId}-${workbookRule?.position}-${feedback?.id}-${revision?.id}`}>
+        {revision && <p>Revising version {revision.version} · {revision.approval?.reason}</p>}
         {feedback && <p>New version based on review of {feedback.rule.rule_key} · Version {feedback.rule.version}</p>}
-        <label>Rule ID <input name="key" defaultValue={previous?.rule_key || workbookRule?.key || ""} readOnly={!!feedback} required maxLength={255} /></label>
+        <label>Rule ID <input name="key" defaultValue={previous?.rule_key || workbookRule?.key || ""} readOnly={!!feedback || !!revision} required maxLength={255} /></label>
+        <label>Business requirement <textarea name="requirement" maxLength={1000} defaultValue={previous?.requirement || workbookRule?.description} /></label>
+        <label>Business rationale <textarea name="rationale" maxLength={1000} required={imported || !!previous?.investigation_id}
+          defaultValue={previous?.rationale || workbook?.business_rationale || ""} /></label>
+        {imported && <>
+          {workbook && <pre>{JSON.stringify(workbook, null, 2)}</pre>}
+          <label>Expected outcome explanation <textarea name="outcomeExplanation" maxLength={1000}
+            defaultValue={previous?.outcome_explanation || ""} /></label>
+          <label><input type="checkbox" name="workbookConfirmed" required />
+            I verified the field mapping, units, thresholds and any ambiguous conditions against the workbook.</label>
+        </>}
         <label>Business description <textarea name="description" defaultValue={previous?.description || workbookRule?.description || ""} required maxLength={1000} /></label>
         <label>Published discovery ID <input name="discovery" maxLength={36} defaultValue={previous?.discovery_id ?? undefined} /></label>
+        <label>Supporting holdout analysis ID <input name="validation_artifact" maxLength={36} defaultValue={previous?.validation_artifact_id ?? undefined} /></label>
         <label>Table <input name="table" defaultValue={previous?.table} required /></label>
         <label>Schema <input name="schema" defaultValue={previous?.schema_name ?? undefined} /></label>
         <label>Unique record ID column <input name="recordId" defaultValue={previous?.record_id} required /></label>
+        <label>Alert timestamp column <input name="timestampColumn" defaultValue={previous?.timestamp_column || ""} /></label>
+        <details open={!!previous?.output_fields}>
+          <summary>Output field names</summary>
+          <label>JSON mapping <textarea name="outputFields" placeholder='{"alert_id":"AlertID","group_id":"GroupID"}'
+            defaultValue={previous?.output_fields ? JSON.stringify(previous.output_fields) : ""} /></label>
+        </details>
+        <details open={!!previous?.membership || !!workbook?.membership_points}>
+          <summary>Numeric fuzzy membership</summary>
+          <label>Quantitative column <input name="membershipColumn" defaultValue={previous?.membership?.column ||
+            (workbook?.membership_points ? workbook.quantitative_attribute : "")} /></label>
+          <label>Membership points [value, degree] <input name="membershipPoints"
+            defaultValue={previous?.membership ? JSON.stringify(previous.membership.points) : workbook?.membership_points} /></label>
+          <label>Membership threshold <input name="membershipThreshold" type="number" step="any" min={0} max={1}
+            defaultValue={previous?.membership?.threshold ?? workbook?.membership_threshold} /></label>
+          <p>Degrees interpolate between the supplied points. A value must meet the threshold to join a group.</p>
+        </details>
         <label>Grouping columns, separated by commas <input name="keys" defaultValue={previous?.keys.join(", ")} /></label>
         <details open={!!previous?.lookup}>
           <summary>Grouping keys from a reviewed lookup</summary>
@@ -370,10 +560,16 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
     </>}
     {permissions && (permissions.draft || permissions.approve || permissions.review) &&
       <label>Review reason <input value={reason} onChange={event => setReason(event.target.value)} maxLength={1000} /></label>}
-    {mode === "rules" && rules.map(rule => <article key={rule.id}>
+    {mode === "reviews" && <h3>Rule submissions</h3>}
+    {rules.filter(rule => mode === "rules" || rule.submission).map(rule => <article key={rule.id}>
       <h3>{rule.rule_key} · Version {rule.version}</h3>
-      <p>{rule.status}</p>
-      {rule.validation && <>
+      <p>{rule.status === "validated" && rule.submission ? "Pending approval" : rule.status.replaceAll("_", " ")}</p>
+      {mode === "reviews" && <ReviewDetails rule={rule} />}
+      {mode === "rules" && rule.status === "revision_requested" && permissions?.draft && <button
+        onClick={() => { setRevision(rule); setFeedback(null); setConditions(rule.specification.eligibility);
+          document.querySelector('[name="key"]')?.scrollIntoView(); }}>Revise rule</button>}
+      {mode === "rules" && rule.specification?.timestamp_column && <p>Event time · {rule.specification.timestamp_column}</p>}
+      {mode === "rules" && rule.validation && <>
         <p>{rule.validation.grouped} of {rule.validation.eligible} eligible records grouped ({percent(rule.validation.coverage)})</p>
         {!!rule.validation.variants?.length && <ul>{rule.validation.variants.map(variant =>
           <li key={JSON.stringify(variant.parameters)}>
@@ -381,17 +577,22 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
           </li>
         )}</ul>}
         <details><summary>Validation SQL</summary><pre>{rule.validation.sql}</pre></details>
+        {rule.validation.expected_outcome && <details open><summary>Expected outcome comparison</summary>
+          <pre>{JSON.stringify(rule.validation.expected_outcome, null, 2)}</pre></details>}
       </>}
-      {rule.submission && <p>Submitted for approval · {rule.submission.reason}</p>}
-      {permissions?.draft && !rule.submission && (rule.status === "draft" || rule.status === "validated") &&
+      {mode === "rules" && rule.submission && <p>Submitted for approval · {rule.submission.reason}</p>}
+      {mode === "rules" && permissions?.draft && !rule.submission && (rule.status === "draft" || rule.status === "validated") &&
         <button disabled={busy} onClick={() => updateRule(rule, "validate")}>Validate rule</button>}
-      {permissions?.draft && permissions.submission_required && rule.status === "validated" && !rule.submission &&
+      {mode === "rules" && permissions?.submit && rule.status === "validated" && !rule.submission &&
         <button disabled={busy || !reason.trim()} onClick={() => updateRule(rule, "submit")}>Submit rule for approval</button>}
-      {permissions?.approve && rule.status === "validated" && (!permissions.submission_required || rule.submission) && <>
+      {mode === "reviews" && rule.status === "validated" && rule.submission && (permissions?.review || permissions?.approve) &&
+        <button disabled={busy || !reason.trim()} onClick={() => updateRule(rule, "comment")}>Add comment</button>}
+      {mode === "reviews" && permissions?.approve && rule.status === "validated" && rule.submission && <>
         <button disabled={busy || !reason.trim()} onClick={() => updateRule(rule, "approve")}>Approve rule</button>
         <button disabled={busy || !reason.trim()} onClick={() => updateRule(rule, "reject")}>Reject rule</button>
+        <button disabled={busy || !reason.trim()} onClick={() => updateRule(rule, "request_revision")}>Request revisions</button>
       </>}
-      {permissions?.draft && rule.status === "approved" && (rule.specification.parameter
+      {mode === "rules" && permissions?.draft && rule.status === "approved" && (rule.specification.parameter
         ? <form onSubmit={event => {
             event.preventDefault();
             const parameter = rule.specification.parameter!;
@@ -415,14 +616,17 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
     {selected && <section aria-label="Grouping result">
       <h3>Grouping result</h3>
       <p>{selected.rule.rule_key} · Version {selected.rule.version}</p>
+      {selected.original.range && <p>{selected.original.range.timestamp_column} · {selected.original.range.start} inclusive to {selected.original.range.end} exclusive</p>}
       {selected.rule.specification.description && <p>{selected.rule.specification.description}</p>}
       <p>{selected.grouped} of {selected.eligible} eligible records grouped ({percent(selected.coverage)})</p>
+      <p>{selected.unmatched} unmatched alerts</p>
       <p>{selected.status}</p>
       {selected.submitted && <p>Submitted for approval</p>}
       {selected.unmatched > 0 && <details>
         <summary>{selected.unmatched} eligible records outside groups</summary>
         {selected.unmatched_records.length > 0 && <ul>{selected.unmatched_records.map(member =>
-          <li key={member.id}>{String(member.value)} · {unmatchedReason[member.reason]}</li>
+          <li key={member.id}>{String(member.value)} · {unmatchedReason[member.reason]}
+            {member.membership != null && ` · Degree ${member.membership}`}</li>
         )}</ul>}
         {selected.next_unmatched_offset != null && <button type="button" disabled={busy}
           onClick={() => loadReviewPage("unmatched")}>Load more unmatched records</button>}
@@ -434,6 +638,7 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
         <p>{group.member_count} members</p>
         <ul>{group.members.map(member => <li key={member.id}>
           {String(member.value)}{" "}
+          {member.membership != null && <span>· Degree {member.membership} · Value {member.membership_value}</span>}
           {permissions?.review && selected.status === "review" && !selected.submitted &&
             <button disabled={busy} onClick={() => { setReason(""); setRemoval({ groupId: group.id, memberId: member.id }); setDecision("remove"); }}>
               Remove {String(member.value)}
@@ -475,7 +680,7 @@ export default function GroupingWorkbench({ sources, workbookRule, proposal, api
           `Review feedback for grouping run ${selected.id}. Explain what the recorded evidence suggests and propose changes for a new rule version. Identify any unresolved business semantics.`
         )}>Investigate review feedback</button>
         {permissions?.draft && <button disabled={busy} onClick={() => {
-          setFeedback(selected); setConditions(selected.rule.specification.eligibility);
+          setRevision(null); setFeedback(selected); setConditions(selected.rule.specification.eligibility);
         }}>Start a new version</button>}
       </>}
     </section>}

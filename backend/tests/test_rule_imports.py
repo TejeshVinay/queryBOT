@@ -5,9 +5,22 @@ from httpx import ASGITransport, AsyncClient
 from openpyxl import Workbook
 
 from app.main import create_app
+from app.rule_workbooks import parse_workbook
 from tests.support import fixture_token
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def test_office_header_mapping(settings):
+    book = Workbook()
+    book.active.append(["Reference", "Instructions"])
+    book.active.append(["A1", "Group by account"])
+    content = BytesIO()
+    book.save(content)
+    settings = settings.model_copy(update={"workbook_header_aliases": {
+        "Reference": "grouping_id", "Instructions": "natural_language_grouping_rule"}})
+    row, = parse_workbook(content.getvalue(), settings)
+    assert row["fields"] == {"grouping_id": "A1", "natural_language_grouping_rule": "Group by account"}
 
 
 def workbook(rule="Group alerts with the same account and channel"):

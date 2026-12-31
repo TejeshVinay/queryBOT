@@ -28,7 +28,14 @@ def _restore(model, payload):
     return model(**values)
 
 
-def save_checkpoint(engine, session, scope, run_id, state, access):
+def release_evidence(session):
+    """End a speculative transaction without publishing provisional rows."""
+    session.rollback()
+    for key in ("evidence_restored", "checkpoint_query_ids", "checkpoint_analysis_ids"):
+        session.info.pop(key, None)
+
+
+def save_checkpoint(engine, session, scope, run_id, state, access, *, previous=None):
     query_ids = session.info.get("checkpoint_query_ids", set())
     analysis_ids = session.info.get("checkpoint_analysis_ids", set())
     session.flush()
@@ -36,6 +43,10 @@ def save_checkpoint(engine, session, scope, run_id, state, access):
     analyses = [_row(session.get(AnalysisArtifact, item)) for item in sorted(analysis_ids)]
     inputs = [_row(item) for item in session.scalars(select(AnalysisArtifactInput).where(
         AnalysisArtifactInput.analysis_id.in_(analysis_ids)))]
+    if previous:
+        queries.extend(row for row in previous["queries"] if UUID(row["id"]) not in query_ids)
+        analyses.extend(row for row in previous["analyses"] if UUID(row["id"]) not in analysis_ids)
+        inputs.extend(row for row in previous["inputs"] if UUID(row["analysis_id"]) not in analysis_ids)
     snapshot = {"state": state, "access": access, "queries": queries, "analyses": analyses, "inputs": inputs}
     # Bound persisted recovery data independently of the model's observation budget.
     if len(json.dumps(snapshot, ensure_ascii=False).encode("utf-8")) > 64 * 1024 * 1024:
@@ -45,11 +56,21 @@ def save_checkpoint(engine, session, scope, run_id, state, access):
         run = get_run(writer, scope, run_id, lock=True)
         if run.status == "running" and run.deadline > utcnow():
             run.checkpoint = snapshot
+        else:
+            raise AppError(ErrorCode.CANCELLED, "investigation stopped during checkpoint")
+    return snapshot
+
+
+def committed_checkpoint_dependencies(snapshot):
+    """Provisional rows are checked only after they are restored transactionally."""
+    staged = {("query_evidence", row["id"]) for row in snapshot.get("queries", [])}
+    staged.update(("analysis_evidence", row["id"]) for row in snapshot.get("analyses", []))
+    return [entry for entry in snapshot["access"] if (entry.get("kind"), entry.get("artifact_id")) not in staged]
 
 
 def restore_checkpoint(session, scope, snapshot, ttl_seconds):
     if not SourceRepository.dependencies_visible(session, workspace_id=scope.workspace_id,
-            user_id=scope.user_id, source_access=snapshot["access"]):
+            user_id=scope.user_id, source_access=committed_checkpoint_dependencies(snapshot)):
         raise AppError(ErrorCode.CONFLICT, "checkpoint source access changed")
     query_ids = set()
     for row in snapshot["queries"]:
@@ -67,6 +88,9 @@ def restore_checkpoint(session, scope, snapshot, ttl_seconds):
     session.flush()
     session.add_all(_restore(AnalysisArtifactInput, row) for row in snapshot["inputs"])
     session.flush()
+    if not SourceRepository.dependencies_visible(session, workspace_id=scope.workspace_id,
+            user_id=scope.user_id, source_access=snapshot["access"]):
+        raise AppError(ErrorCode.CONFLICT, "checkpoint evidence unavailable")
     for event in snapshot["state"]["events"]:
         if event.get("artifact_id"):
             if QueryArtifactRepository.get_authorized(session, workspace_id=scope.workspace_id,

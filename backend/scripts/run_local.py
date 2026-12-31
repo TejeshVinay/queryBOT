@@ -47,7 +47,7 @@ def prepare_demo(settings: Settings):
 
 
 def main() -> None:
-    settings = Settings()
+    settings = Settings(local_prototype=True)
     workspace_id, user_id = prepare_demo(settings)
     print(f"Local demo ready (workspace {workspace_id}, owner {user_id}).", flush=True)
     uvicorn.run(create_app(settings), host="127.0.0.1", port=8000)

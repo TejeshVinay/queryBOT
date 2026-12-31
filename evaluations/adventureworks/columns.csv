@@ -1,0 +1,620 @@
+﻿Table,Kind,Column,SQLite type,Definition
+HumanResources.Department,table,DepartmentID,INTEGER,Identifier of an organizational department.
+HumanResources.Department,table,Name,TEXT,Department name.
+HumanResources.Department,table,GroupName,TEXT,Organizational group containing the department.
+HumanResources.Department,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+HumanResources.Employee,table,BusinessEntityID,INTEGER,Employee identifier shared with the associated person record.
+HumanResources.Employee,table,NationalIDNumber,TEXT,Government-issued employee identification number.
+HumanResources.Employee,table,LoginID,TEXT,Employee account name used for sign-in.
+HumanResources.Employee,table,OrganizationNode,BLOB,Position of the employee in the organizational hierarchy.
+HumanResources.Employee,table,OrganizationLevel,INTEGER,Depth of the employee position in the reporting hierarchy.
+HumanResources.Employee,table,JobTitle,TEXT,Job title held by the employee.
+HumanResources.Employee,table,BirthDate,TEXT,Employee date of birth.
+HumanResources.Employee,table,MaritalStatus,TEXT,Employee marital status code.
+HumanResources.Employee,table,Gender,TEXT,Recorded employee gender code.
+HumanResources.Employee,table,HireDate,TEXT,Date the employee joined the organization.
+HumanResources.Employee,table,SalariedFlag,INTEGER,Whether the employee is salaried rather than hourly.
+HumanResources.Employee,table,VacationHours,INTEGER,Available vacation hours recorded for the employee.
+HumanResources.Employee,table,SickLeaveHours,INTEGER,Available sick leave hours recorded for the employee.
+HumanResources.Employee,table,CurrentFlag,INTEGER,Whether the employee is currently active.
+HumanResources.Employee,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+HumanResources.Employee,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+HumanResources.EmployeeDepartmentHistory,table,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+HumanResources.EmployeeDepartmentHistory,table,DepartmentID,INTEGER,Identifier of an organizational department.
+HumanResources.EmployeeDepartmentHistory,table,ShiftID,INTEGER,Identifier of a work shift.
+HumanResources.EmployeeDepartmentHistory,table,StartDate,TEXT,First effective date of this record.
+HumanResources.EmployeeDepartmentHistory,table,EndDate,TEXT,"Last effective date of this record, with null indicating an open period where applicable."
+HumanResources.EmployeeDepartmentHistory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+HumanResources.EmployeePayHistory,table,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+HumanResources.EmployeePayHistory,table,RateChangeDate,TEXT,Effective date of the pay rate.
+HumanResources.EmployeePayHistory,table,Rate,"DECIMAL_TEXT(19,4)",Hourly pay rate effective from the change date.
+HumanResources.EmployeePayHistory,table,PayFrequency,INTEGER,Pay schedule code indicating monthly or biweekly payment.
+HumanResources.EmployeePayHistory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+HumanResources.JobCandidate,table,JobCandidateID,INTEGER,Identifier of a job application record.
+HumanResources.JobCandidate,table,BusinessEntityID,INTEGER,Employee identity linked to the applicant when hired.
+HumanResources.JobCandidate,table,Resume,TEXT,Structured résumé information supplied by the applicant.
+HumanResources.JobCandidate,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+HumanResources.Shift,table,ShiftID,INTEGER,Identifier of a work shift.
+HumanResources.Shift,table,Name,TEXT,Work shift name.
+HumanResources.Shift,table,StartTime,TEXT,Scheduled clock time when a shift begins.
+HumanResources.Shift,table,EndTime,TEXT,Scheduled clock time when a shift ends.
+HumanResources.Shift,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+HumanResources.vEmployee,view,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+HumanResources.vEmployee,view,Title,TEXT,Courtesy title or honorific of the person.
+HumanResources.vEmployee,view,FirstName,TEXT,Given name of the person.
+HumanResources.vEmployee,view,MiddleName,TEXT,Middle name or initial of the person.
+HumanResources.vEmployee,view,LastName,TEXT,Family name of the person.
+HumanResources.vEmployee,view,Suffix,TEXT,Suffix appended to the name.
+HumanResources.vEmployee,view,JobTitle,TEXT,Job title held by the employee.
+HumanResources.vEmployee,view,PhoneNumber,TEXT,Telephone number associated with the person.
+HumanResources.vEmployee,view,PhoneNumberType,TEXT,Description of the telephone number type.
+HumanResources.vEmployee,view,EmailAddress,TEXT,Email address for the person or reviewer.
+HumanResources.vEmployee,view,EmailPromotion,INTEGER,"Email promotion preference code, distinguishing no offers, company offers and partner offers."
+HumanResources.vEmployee,view,AddressLine1,TEXT,Primary street address line.
+HumanResources.vEmployee,view,AddressLine2,TEXT,Additional address details such as unit or suite.
+HumanResources.vEmployee,view,City,TEXT,City or locality of the address.
+HumanResources.vEmployee,view,StateProvinceName,TEXT,State or province name for the address.
+HumanResources.vEmployee,view,PostalCode,TEXT,Postal routing code for the address.
+HumanResources.vEmployee,view,CountryRegionName,TEXT,Country or region name for the address.
+HumanResources.vEmployee,view,AdditionalContactInfo,TEXT,Additional contact information in structured form.
+HumanResources.vEmployeeDepartment,view,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+HumanResources.vEmployeeDepartment,view,Title,TEXT,Courtesy title or honorific of the person.
+HumanResources.vEmployeeDepartment,view,FirstName,TEXT,Given name of the person.
+HumanResources.vEmployeeDepartment,view,MiddleName,TEXT,Middle name or initial of the person.
+HumanResources.vEmployeeDepartment,view,LastName,TEXT,Family name of the person.
+HumanResources.vEmployeeDepartment,view,Suffix,TEXT,Suffix appended to the name.
+HumanResources.vEmployeeDepartment,view,JobTitle,TEXT,Job title held by the employee.
+HumanResources.vEmployeeDepartment,view,Department,TEXT,Department name for the employee assignment.
+HumanResources.vEmployeeDepartment,view,GroupName,TEXT,Organizational group containing the department.
+HumanResources.vEmployeeDepartment,view,StartDate,TEXT,First effective date of this record.
+HumanResources.vEmployeeDepartmentHistory,view,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+HumanResources.vEmployeeDepartmentHistory,view,Title,TEXT,Courtesy title or honorific of the person.
+HumanResources.vEmployeeDepartmentHistory,view,FirstName,TEXT,Given name of the person.
+HumanResources.vEmployeeDepartmentHistory,view,MiddleName,TEXT,Middle name or initial of the person.
+HumanResources.vEmployeeDepartmentHistory,view,LastName,TEXT,Family name of the person.
+HumanResources.vEmployeeDepartmentHistory,view,Suffix,TEXT,Suffix appended to the name.
+HumanResources.vEmployeeDepartmentHistory,view,Shift,TEXT,Work shift name for an employee assignment.
+HumanResources.vEmployeeDepartmentHistory,view,Department,TEXT,Department name for the employee assignment.
+HumanResources.vEmployeeDepartmentHistory,view,GroupName,TEXT,Organizational group containing the department.
+HumanResources.vEmployeeDepartmentHistory,view,StartDate,TEXT,First effective date of this record.
+HumanResources.vEmployeeDepartmentHistory,view,EndDate,TEXT,"Last effective date of this record, with null indicating an open period where applicable."
+Person.Address,table,AddressID,INTEGER,Identifier of a postal address.
+Person.Address,table,AddressLine1,TEXT,Primary street address line.
+Person.Address,table,AddressLine2,TEXT,Additional address details such as unit or suite.
+Person.Address,table,City,TEXT,City or locality of the address.
+Person.Address,table,StateProvinceID,INTEGER,Identifier of the state or province.
+Person.Address,table,PostalCode,TEXT,Postal routing code for the address.
+Person.Address,table,SpatialLocation,BLOB,Geographic point associated with the address.
+Person.Address,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Person.Address,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.AddressType,table,AddressTypeID,INTEGER,Identifier of the purpose of the address.
+Person.AddressType,table,Name,TEXT,Address usage label.
+Person.AddressType,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Person.AddressType,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.BusinessEntity,table,BusinessEntityID,INTEGER,"Common identifier for a person, store or vendor."
+Person.BusinessEntity,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Person.BusinessEntity,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.BusinessEntityAddress,table,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+Person.BusinessEntityAddress,table,AddressID,INTEGER,Identifier of a postal address.
+Person.BusinessEntityAddress,table,AddressTypeID,INTEGER,Identifier of the purpose of the address.
+Person.BusinessEntityAddress,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Person.BusinessEntityAddress,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.BusinessEntityContact,table,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+Person.BusinessEntityContact,table,PersonID,INTEGER,Person acting as the business contact.
+Person.BusinessEntityContact,table,ContactTypeID,INTEGER,Identifier of the role of the contact.
+Person.BusinessEntityContact,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Person.BusinessEntityContact,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.ContactType,table,ContactTypeID,INTEGER,Identifier of the role of the contact.
+Person.ContactType,table,Name,TEXT,Name of the business contact role.
+Person.ContactType,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.CountryRegion,table,CountryRegionCode,TEXT,Code identifying a country or region.
+Person.CountryRegion,table,Name,TEXT,Country or region name.
+Person.CountryRegion,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.EmailAddress,table,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+Person.EmailAddress,table,EmailAddressID,INTEGER,Identifier of the email address entry.
+Person.EmailAddress,table,EmailAddress,TEXT,Email address for the person or reviewer.
+Person.EmailAddress,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Person.EmailAddress,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.Password,table,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+Person.Password,table,PasswordHash,TEXT,Stored password verification digest.
+Person.Password,table,PasswordSalt,TEXT,Salt associated with the stored password digest.
+Person.Password,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Person.Password,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.Person,table,BusinessEntityID,INTEGER,Person identifier shared with the business entity record.
+Person.Person,table,PersonType,TEXT,Code indicating the role of the person in the business.
+Person.Person,table,NameStyle,INTEGER,Flag indicating the preferred ordering of personal name components.
+Person.Person,table,Title,TEXT,Courtesy title or honorific of the person.
+Person.Person,table,FirstName,TEXT,Given name of the person.
+Person.Person,table,MiddleName,TEXT,Middle name or initial of the person.
+Person.Person,table,LastName,TEXT,Family name of the person.
+Person.Person,table,Suffix,TEXT,Suffix appended to the name.
+Person.Person,table,EmailPromotion,INTEGER,"Email promotion preference code, distinguishing no offers, company offers and partner offers."
+Person.Person,table,AdditionalContactInfo,TEXT,Additional contact information in structured form.
+Person.Person,table,Demographics,TEXT,Structured demographic information about the person.
+Person.Person,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Person.Person,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.PersonPhone,table,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+Person.PersonPhone,table,PhoneNumber,TEXT,Telephone number associated with the person.
+Person.PersonPhone,table,PhoneNumberTypeID,INTEGER,Identifier of the telephone number classification.
+Person.PersonPhone,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.PhoneNumberType,table,PhoneNumberTypeID,INTEGER,Identifier of the telephone number classification.
+Person.PhoneNumberType,table,Name,TEXT,Telephone number classification label.
+Person.PhoneNumberType,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.StateProvince,table,StateProvinceID,INTEGER,Identifier of the state or province.
+Person.StateProvince,table,StateProvinceCode,TEXT,Abbreviated state or province code.
+Person.StateProvince,table,CountryRegionCode,TEXT,Code identifying a country or region.
+Person.StateProvince,table,IsOnlyStateProvinceFlag,INTEGER,Whether the country or region has just one state or province record.
+Person.StateProvince,table,Name,TEXT,Full state or province name.
+Person.StateProvince,table,TerritoryID,INTEGER,Sales territory covering the state or province.
+Person.StateProvince,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Person.StateProvince,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Person.vStateProvinceCountryRegion,view,StateProvinceID,INTEGER,Identifier of the state or province.
+Person.vStateProvinceCountryRegion,view,StateProvinceCode,TEXT,Abbreviated state or province code.
+Person.vStateProvinceCountryRegion,view,IsOnlyStateProvinceFlag,INTEGER,Whether the country or region has just one state or province record.
+Person.vStateProvinceCountryRegion,view,StateProvinceName,TEXT,State or province name for the address.
+Person.vStateProvinceCountryRegion,view,TerritoryID,INTEGER,Identifier of the sales territory.
+Person.vStateProvinceCountryRegion,view,CountryRegionCode,TEXT,Code identifying a country or region.
+Person.vStateProvinceCountryRegion,view,CountryRegionName,TEXT,Country or region name for the address.
+Production.BillOfMaterials,table,BillOfMaterialsID,INTEGER,Identifier of a bill-of-materials relationship.
+Production.BillOfMaterials,table,ProductAssemblyID,INTEGER,Parent product assembled from the component. Null marks a root entry.
+Production.BillOfMaterials,table,ComponentID,INTEGER,Product identifier of the child component.
+Production.BillOfMaterials,table,StartDate,TEXT,Date this parent-component relationship becomes effective.
+Production.BillOfMaterials,table,EndDate,TEXT,Last date this relationship is effective. Null means it remains open.
+Production.BillOfMaterials,table,UnitMeasureCode,TEXT,Code for the unit in which the quantity is expressed.
+Production.BillOfMaterials,table,BOMLevel,INTEGER,Stored depth of the component in the bill of materials.
+Production.BillOfMaterials,table,PerAssemblyQty,"DECIMAL_TEXT(8,2)",Quantity of this component per unit of its immediate parent. Multiply along paths for a finished product.
+Production.BillOfMaterials,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.Culture,table,CultureID,TEXT,Language or locale code for localized product information.
+Production.Culture,table,Name,TEXT,Language or locale name.
+Production.Culture,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.Document,table,DocumentNode,BLOB,Hierarchical identifier locating the document or folder.
+Production.Document,table,DocumentLevel,INTEGER,Depth of the document in its folder hierarchy.
+Production.Document,table,Title,TEXT,Title of the document or folder.
+Production.Document,table,Owner,INTEGER,Employee identifier of the document owner.
+Production.Document,table,FolderFlag,INTEGER,Whether the record represents a folder.
+Production.Document,table,FileName,TEXT,Original document file name.
+Production.Document,table,FileExtension,TEXT,File type suffix of the document.
+Production.Document,table,Revision,TEXT,Document revision label.
+Production.Document,table,ChangeNumber,INTEGER,Version sequence for changes to the document.
+Production.Document,table,Status,INTEGER,Document approval or publication status.
+Production.Document,table,DocumentSummary,TEXT,Short description of the document contents.
+Production.Document,table,Document,BLOB,Binary content of the document.
+Production.Document,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Production.Document,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.Illustration,table,IllustrationID,INTEGER,Identifier of a product illustration.
+Production.Illustration,table,Diagram,TEXT,Structured diagram data for the illustration.
+Production.Illustration,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.Location,table,LocationID,INTEGER,Identifier of a manufacturing or inventory location.
+Production.Location,table,Name,TEXT,Production or inventory location name.
+Production.Location,table,CostRate,"DECIMAL_TEXT(10,4)",Hourly cost rate assigned to the production location.
+Production.Location,table,Availability,"DECIMAL_TEXT(8,2)",Recorded work capacity in hours at this location.
+Production.Location,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.Product,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.Product,table,Name,TEXT,Display name of the product variant.
+Production.Product,table,ProductNumber,TEXT,Business-facing product code or SKU.
+Production.Product,table,MakeFlag,INTEGER,Whether the product is manufactured internally rather than purchased.
+Production.Product,table,FinishedGoodsFlag,INTEGER,Whether the product is a finished good.
+Production.Product,table,Color,TEXT,Product color.
+Production.Product,table,SafetyStockLevel,INTEGER,Target minimum buffer stock in units.
+Production.Product,table,ReorderPoint,INTEGER,Inventory level that triggers replenishment.
+Production.Product,table,StandardCost,"DECIMAL_TEXT(19,4)",Current standard unit cost in the product master. Use cost history for past orders.
+Production.Product,table,ListPrice,"DECIMAL_TEXT(19,4)",Published unit price before transaction discounts.
+Production.Product,table,Size,TEXT,Product size designation.
+Production.Product,table,SizeUnitMeasureCode,TEXT,Unit of measurement for product size.
+Production.Product,table,WeightUnitMeasureCode,TEXT,Unit of measurement for product weight.
+Production.Product,table,Weight,"DECIMAL_TEXT(8,2)",Product weight in its recorded weight unit.
+Production.Product,table,DaysToManufacture,INTEGER,Expected number of days required to make the product.
+Production.Product,table,ProductLine,TEXT,Code identifying the product line.
+Production.Product,table,Class,TEXT,Product class code indicating its market tier.
+Production.Product,table,Style,TEXT,Product style or intended audience code.
+Production.Product,table,ProductSubcategoryID,INTEGER,Identifier of the more specific product group within a category.
+Production.Product,table,ProductModelID,INTEGER,Identifier of the design or model shared by product variants.
+Production.Product,table,SellStartDate,TEXT,Date the product became available for sale.
+Production.Product,table,SellEndDate,TEXT,Date the product ceased to be available for sale.
+Production.Product,table,DiscontinuedDate,TEXT,Date the product was discontinued.
+Production.Product,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Production.Product,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductCategory,table,ProductCategoryID,INTEGER,Identifier of the broad product category.
+Production.ProductCategory,table,Name,TEXT,Broad product category name.
+Production.ProductCategory,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Production.ProductCategory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductCostHistory,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.ProductCostHistory,table,StartDate,TEXT,First effective date for this product cost.
+Production.ProductCostHistory,table,EndDate,TEXT,Last effective date for this cost. Null means no recorded end.
+Production.ProductCostHistory,table,StandardCost,"DECIMAL_TEXT(19,4)",Historical standard cost per unit effective on the order date. Multiply by sales line quantity for estimated cost.
+Production.ProductCostHistory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductDescription,table,ProductDescriptionID,INTEGER,Identifier of a product description.
+Production.ProductDescription,table,Description,TEXT,Text describing the product model.
+Production.ProductDescription,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Production.ProductDescription,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductDocument,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.ProductDocument,table,DocumentNode,BLOB,Hierarchical identifier locating the document or folder.
+Production.ProductDocument,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductInventory,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.ProductInventory,table,LocationID,INTEGER,Identifier of a manufacturing or inventory location.
+Production.ProductInventory,table,Shelf,TEXT,Storage shelf at the inventory location.
+Production.ProductInventory,table,Bin,INTEGER,Storage bin within the shelf.
+Production.ProductInventory,table,Quantity,INTEGER,Available units at this product-location record. Sum across locations for the current snapshot.
+Production.ProductInventory,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Production.ProductInventory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductListPriceHistory,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.ProductListPriceHistory,table,StartDate,TEXT,First effective date of this record.
+Production.ProductListPriceHistory,table,EndDate,TEXT,"Last effective date of this record, with null indicating an open period where applicable."
+Production.ProductListPriceHistory,table,ListPrice,"DECIMAL_TEXT(19,4)",Published unit price for the effective period before discounts.
+Production.ProductListPriceHistory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductModel,table,ProductModelID,INTEGER,Identifier of the design or model shared by product variants.
+Production.ProductModel,table,Name,TEXT,Product model name.
+Production.ProductModel,table,CatalogDescription,TEXT,Structured product model information used in catalogs.
+Production.ProductModel,table,Instructions,TEXT,Structured manufacturing instructions for the model.
+Production.ProductModel,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Production.ProductModel,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductModelIllustration,table,ProductModelID,INTEGER,Identifier of the design or model shared by product variants.
+Production.ProductModelIllustration,table,IllustrationID,INTEGER,Identifier of a product illustration.
+Production.ProductModelIllustration,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductModelProductDescriptionCulture,table,ProductModelID,INTEGER,Identifier of the design or model shared by product variants.
+Production.ProductModelProductDescriptionCulture,table,ProductDescriptionID,INTEGER,Identifier of a product description.
+Production.ProductModelProductDescriptionCulture,table,CultureID,TEXT,Language or locale code for localized product information.
+Production.ProductModelProductDescriptionCulture,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductPhoto,table,ProductPhotoID,INTEGER,Identifier of a product photograph.
+Production.ProductPhoto,table,ThumbNailPhoto,BLOB,Binary content of the thumbnail image.
+Production.ProductPhoto,table,ThumbnailPhotoFileName,TEXT,File name of the thumbnail image.
+Production.ProductPhoto,table,LargePhoto,BLOB,Binary content of the full-size product image.
+Production.ProductPhoto,table,LargePhotoFileName,TEXT,File name of the full-size image.
+Production.ProductPhoto,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductProductPhoto,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.ProductProductPhoto,table,ProductPhotoID,INTEGER,Identifier of a product photograph.
+Production.ProductProductPhoto,table,Primary,INTEGER,Whether this photo is the primary image for the product.
+Production.ProductProductPhoto,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductReview,table,ProductReviewID,INTEGER,Identifier of a product review.
+Production.ProductReview,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.ProductReview,table,ReviewerName,TEXT,Name supplied by the reviewer.
+Production.ProductReview,table,ReviewDate,TEXT,Date of the product review.
+Production.ProductReview,table,EmailAddress,TEXT,Email address for the person or reviewer.
+Production.ProductReview,table,Rating,INTEGER,Numeric product rating supplied by the reviewer.
+Production.ProductReview,table,Comments,TEXT,Free-text review comments.
+Production.ProductReview,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ProductSubcategory,table,ProductSubcategoryID,INTEGER,Identifier of the more specific product group within a category.
+Production.ProductSubcategory,table,ProductCategoryID,INTEGER,Identifier of the broad product category.
+Production.ProductSubcategory,table,Name,TEXT,Name of the product group within a category.
+Production.ProductSubcategory,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Production.ProductSubcategory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.ScrapReason,table,ScrapReasonID,INTEGER,Identifier of the reason for scrapping units.
+Production.ScrapReason,table,Name,TEXT,Description of the reason for production scrap.
+Production.ScrapReason,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.TransactionHistory,table,TransactionID,INTEGER,Identifier of an inventory transaction.
+Production.TransactionHistory,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.TransactionHistory,table,ReferenceOrderID,INTEGER,"Identifier of the originating sales, purchase or work order."
+Production.TransactionHistory,table,ReferenceOrderLineID,INTEGER,Line identifier on the originating order when applicable.
+Production.TransactionHistory,table,TransactionDate,TEXT,Date the inventory transaction was recorded.
+Production.TransactionHistory,table,TransactionType,TEXT,"Code for the originating transaction, such as sale, purchase or work order."
+Production.TransactionHistory,table,Quantity,INTEGER,Units involved in the inventory transaction.
+Production.TransactionHistory,table,ActualCost,"DECIMAL_TEXT(19,4)",Recorded cost of the transaction.
+Production.TransactionHistory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.TransactionHistoryArchive,table,TransactionID,INTEGER,Identifier of an inventory transaction.
+Production.TransactionHistoryArchive,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.TransactionHistoryArchive,table,ReferenceOrderID,INTEGER,"Identifier of the originating sales, purchase or work order."
+Production.TransactionHistoryArchive,table,ReferenceOrderLineID,INTEGER,Line identifier on the originating order when applicable.
+Production.TransactionHistoryArchive,table,TransactionDate,TEXT,Date the inventory transaction was recorded.
+Production.TransactionHistoryArchive,table,TransactionType,TEXT,"Code for the originating transaction, such as sale, purchase or work order."
+Production.TransactionHistoryArchive,table,Quantity,INTEGER,Units involved in the archived inventory transaction.
+Production.TransactionHistoryArchive,table,ActualCost,"DECIMAL_TEXT(19,4)",Recorded cost of the transaction.
+Production.TransactionHistoryArchive,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.UnitMeasure,table,UnitMeasureCode,TEXT,Code for the unit in which the quantity is expressed.
+Production.UnitMeasure,table,Name,TEXT,Full unit of measurement name.
+Production.UnitMeasure,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.WorkOrder,table,WorkOrderID,INTEGER,Identifier of the manufacturing work order.
+Production.WorkOrder,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.WorkOrder,table,OrderQty,INTEGER,Number of units requested for production.
+Production.WorkOrder,table,StockedQty,NUMERIC,Units added to stock after losses or rejection.
+Production.WorkOrder,table,ScrappedQty,INTEGER,Units scrapped during production.
+Production.WorkOrder,table,StartDate,TEXT,Date production began.
+Production.WorkOrder,table,EndDate,TEXT,"Date production ended, if recorded."
+Production.WorkOrder,table,DueDate,TEXT,Target completion date for the manufacturing order.
+Production.WorkOrder,table,ScrapReasonID,INTEGER,Identifier of the reason for scrapping units.
+Production.WorkOrder,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.WorkOrderRouting,table,WorkOrderID,INTEGER,Identifier of the manufacturing work order.
+Production.WorkOrderRouting,table,ProductID,INTEGER,Identifier of the product in the product master.
+Production.WorkOrderRouting,table,OperationSequence,INTEGER,Sequence number of the manufacturing operation.
+Production.WorkOrderRouting,table,LocationID,INTEGER,Identifier of a manufacturing or inventory location.
+Production.WorkOrderRouting,table,ScheduledStartDate,TEXT,Planned start of the operation.
+Production.WorkOrderRouting,table,ScheduledEndDate,TEXT,Planned completion of the operation.
+Production.WorkOrderRouting,table,ActualStartDate,TEXT,Recorded start of the operation.
+Production.WorkOrderRouting,table,ActualEndDate,TEXT,Recorded completion of the operation.
+Production.WorkOrderRouting,table,ActualResourceHrs,"DECIMAL_TEXT(9,4)",Resource hours actually consumed by the operation.
+Production.WorkOrderRouting,table,PlannedCost,"DECIMAL_TEXT(19,4)",Budgeted cost of the manufacturing operation.
+Production.WorkOrderRouting,table,ActualCost,"DECIMAL_TEXT(19,4)",Actual cost incurred for this manufacturing operation.
+Production.WorkOrderRouting,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Production.vProductAndDescription,view,ProductID,INTEGER,Identifier of the product in the product master.
+Production.vProductAndDescription,view,Name,TEXT,Product variant name.
+Production.vProductAndDescription,view,ProductModel,TEXT,Name of the product model.
+Production.vProductAndDescription,view,CultureID,TEXT,Language or locale code for localized product information.
+Production.vProductAndDescription,view,Description,TEXT,Localized description of the product model.
+Purchasing.ProductVendor,table,ProductID,INTEGER,Identifier of the product in the product master.
+Purchasing.ProductVendor,table,BusinessEntityID,INTEGER,Vendor identifier linking purchasing terms to Purchasing.Vendor.
+Purchasing.ProductVendor,table,AverageLeadTime,INTEGER,Average supplier lead time in days for this vendor-product pair.
+Purchasing.ProductVendor,table,StandardPrice,"DECIMAL_TEXT(19,4)",Supplier's standard purchase price per unit.
+Purchasing.ProductVendor,table,LastReceiptCost,"DECIMAL_TEXT(19,4)",Unit cost at the most recent recorded receipt.
+Purchasing.ProductVendor,table,LastReceiptDate,TEXT,Date of the most recent recorded receipt for this vendor-product pair.
+Purchasing.ProductVendor,table,MinOrderQty,INTEGER,Minimum permitted order quantity for this supplier and product.
+Purchasing.ProductVendor,table,MaxOrderQty,INTEGER,Maximum permitted order quantity for this supplier and product.
+Purchasing.ProductVendor,table,OnOrderQty,INTEGER,Outstanding quantity on order from this supplier.
+Purchasing.ProductVendor,table,UnitMeasureCode,TEXT,Code for the unit in which the quantity is expressed.
+Purchasing.ProductVendor,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Purchasing.PurchaseOrderDetail,table,PurchaseOrderID,INTEGER,Identifier of the purchase order.
+Purchasing.PurchaseOrderDetail,table,PurchaseOrderDetailID,INTEGER,Identifier of a line within a purchase order.
+Purchasing.PurchaseOrderDetail,table,DueDate,TEXT,Date the purchased items are due from the vendor.
+Purchasing.PurchaseOrderDetail,table,OrderQty,INTEGER,Number of units ordered from the vendor.
+Purchasing.PurchaseOrderDetail,table,ProductID,INTEGER,Identifier of the product in the product master.
+Purchasing.PurchaseOrderDetail,table,UnitPrice,"DECIMAL_TEXT(19,4)",Transaction price per unit before any line discount.
+Purchasing.PurchaseOrderDetail,table,LineTotal,"DECIMAL_TEXT(38,4)","Ordered merchandise value for the purchase line, calculated from ordered units and purchase price."
+Purchasing.PurchaseOrderDetail,table,ReceivedQty,"DECIMAL_TEXT(8,2)",Quantity received against the purchase order line.
+Purchasing.PurchaseOrderDetail,table,RejectedQty,"DECIMAL_TEXT(8,2)",Received quantity rejected during inspection.
+Purchasing.PurchaseOrderDetail,table,StockedQty,"DECIMAL_TEXT(38,2)",Units added to stock after losses or rejection.
+Purchasing.PurchaseOrderDetail,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Purchasing.PurchaseOrderHeader,table,PurchaseOrderID,INTEGER,Identifier of the purchase order.
+Purchasing.PurchaseOrderHeader,table,RevisionNumber,INTEGER,Revision counter for the order header.
+Purchasing.PurchaseOrderHeader,table,Status,INTEGER,"Purchase order workflow state, such as pending, approved, rejected or complete."
+Purchasing.PurchaseOrderHeader,table,EmployeeID,INTEGER,Business entity identifier of the employee responsible for the purchase.
+Purchasing.PurchaseOrderHeader,table,VendorID,INTEGER,Business entity identifier of the supplier.
+Purchasing.PurchaseOrderHeader,table,ShipMethodID,INTEGER,Identifier of the shipping service.
+Purchasing.PurchaseOrderHeader,table,OrderDate,TEXT,Date the order was placed. Use for order-period reporting.
+Purchasing.PurchaseOrderHeader,table,ShipDate,TEXT,"Date the vendor shipped the order. This is a shipping proxy, not an observed receipt date."
+Purchasing.PurchaseOrderHeader,table,SubTotal,"DECIMAL_TEXT(19,4)",Order merchandise subtotal before tax and freight. Count once per order.
+Purchasing.PurchaseOrderHeader,table,TaxAmt,"DECIMAL_TEXT(19,4)","Tax charged on the order, recorded once per header."
+Purchasing.PurchaseOrderHeader,table,Freight,"DECIMAL_TEXT(19,4)",Shipping charge recorded once per order.
+Purchasing.PurchaseOrderHeader,table,TotalDue,"DECIMAL_TEXT(38,4)","Total amount due including merchandise, taxes and freight."
+Purchasing.PurchaseOrderHeader,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Purchasing.ShipMethod,table,ShipMethodID,INTEGER,Identifier of the shipping service.
+Purchasing.ShipMethod,table,Name,TEXT,Shipping service name.
+Purchasing.ShipMethod,table,ShipBase,"DECIMAL_TEXT(19,4)",Base charge for the shipping method.
+Purchasing.ShipMethod,table,ShipRate,"DECIMAL_TEXT(19,4)",Variable shipping charge rate per unit of weight.
+Purchasing.ShipMethod,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Purchasing.ShipMethod,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Purchasing.Vendor,table,BusinessEntityID,INTEGER,Supplier identifier used by purchase orders and vendor-product records.
+Purchasing.Vendor,table,AccountNumber,TEXT,Business account number assigned to the customer or vendor.
+Purchasing.Vendor,table,Name,TEXT,Supplier company name.
+Purchasing.Vendor,table,CreditRating,INTEGER,"Vendor credit rating code, with lower values representing stronger credit."
+Purchasing.Vendor,table,PreferredVendorStatus,INTEGER,Whether the supplier is designated as preferred.
+Purchasing.Vendor,table,ActiveFlag,INTEGER,Whether the supplier is active.
+Purchasing.Vendor,table,PurchasingWebServiceURL,TEXT,Vendor purchasing service endpoint.
+Purchasing.Vendor,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Purchasing.vVendorWithAddresses,view,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+Purchasing.vVendorWithAddresses,view,Name,TEXT,Vendor company name.
+Purchasing.vVendorWithAddresses,view,AddressType,TEXT,"Purpose of the address, such as billing or shipping."
+Purchasing.vVendorWithAddresses,view,AddressLine1,TEXT,Primary street address line.
+Purchasing.vVendorWithAddresses,view,AddressLine2,TEXT,Additional address details such as unit or suite.
+Purchasing.vVendorWithAddresses,view,City,TEXT,City or locality of the address.
+Purchasing.vVendorWithAddresses,view,StateProvinceName,TEXT,State or province name for the address.
+Purchasing.vVendorWithAddresses,view,PostalCode,TEXT,Postal routing code for the address.
+Purchasing.vVendorWithAddresses,view,CountryRegionName,TEXT,Country or region name for the address.
+Purchasing.vVendorWithContacts,view,BusinessEntityID,INTEGER,Vendor identifier for the contact association.
+Purchasing.vVendorWithContacts,view,Name,TEXT,Vendor company name.
+Purchasing.vVendorWithContacts,view,ContactType,TEXT,Business role of the contact.
+Purchasing.vVendorWithContacts,view,Title,TEXT,Courtesy title or honorific of the person.
+Purchasing.vVendorWithContacts,view,FirstName,TEXT,Given name of the person.
+Purchasing.vVendorWithContacts,view,MiddleName,TEXT,Middle name or initial of the person.
+Purchasing.vVendorWithContacts,view,LastName,TEXT,Family name of the person.
+Purchasing.vVendorWithContacts,view,Suffix,TEXT,Suffix appended to the name.
+Purchasing.vVendorWithContacts,view,PhoneNumber,TEXT,Telephone number associated with the person.
+Purchasing.vVendorWithContacts,view,PhoneNumberType,TEXT,Description of the telephone number type.
+Purchasing.vVendorWithContacts,view,EmailAddress,TEXT,Email address for the person or reviewer.
+Purchasing.vVendorWithContacts,view,EmailPromotion,INTEGER,"Email promotion preference code, distinguishing no offers, company offers and partner offers."
+Sales.CountryRegionCurrency,table,CountryRegionCode,TEXT,Code identifying a country or region.
+Sales.CountryRegionCurrency,table,CurrencyCode,TEXT,Currency code used for monetary amounts.
+Sales.CountryRegionCurrency,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.CreditCard,table,CreditCardID,INTEGER,Identifier of the payment card record.
+Sales.CreditCard,table,CardType,TEXT,Payment card brand or type.
+Sales.CreditCard,table,CardNumber,TEXT,Payment card number.
+Sales.CreditCard,table,ExpMonth,INTEGER,Card expiration month.
+Sales.CreditCard,table,ExpYear,INTEGER,Card expiration year.
+Sales.CreditCard,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.Currency,table,CurrencyCode,TEXT,Currency code used for monetary amounts.
+Sales.Currency,table,Name,TEXT,Full currency name.
+Sales.Currency,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.CurrencyRate,table,CurrencyRateID,INTEGER,Identifier of the currency conversion record.
+Sales.CurrencyRate,table,CurrencyRateDate,TEXT,Date of the exchange rate.
+Sales.CurrencyRate,table,FromCurrencyCode,TEXT,Currency being converted.
+Sales.CurrencyRate,table,ToCurrencyCode,TEXT,Currency into which the amount is converted.
+Sales.CurrencyRate,table,AverageRate,"DECIMAL_TEXT(19,4)",Average exchange rate on the recorded date.
+Sales.CurrencyRate,table,EndOfDayRate,"DECIMAL_TEXT(19,4)",Closing exchange rate on the recorded date.
+Sales.CurrencyRate,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.Customer,table,CustomerID,INTEGER,Identifier of the customer account placing orders.
+Sales.Customer,table,PersonID,INTEGER,Person linked to the account when it represents an individual.
+Sales.Customer,table,StoreID,INTEGER,Business entity identifier of the store customer.
+Sales.Customer,table,TerritoryID,INTEGER,Territory currently assigned to the customer account.
+Sales.Customer,table,AccountNumber,TEXT,Business account number assigned to the customer or vendor.
+Sales.Customer,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.Customer,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.PersonCreditCard,table,BusinessEntityID,INTEGER,Person identifier linked to the payment card.
+Sales.PersonCreditCard,table,CreditCardID,INTEGER,Identifier of the payment card record.
+Sales.PersonCreditCard,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SalesOrderDetail,table,SalesOrderID,INTEGER,Identifier of the sales order.
+Sales.SalesOrderDetail,table,SalesOrderDetailID,INTEGER,Identifier of a line within a sales order.
+Sales.SalesOrderDetail,table,CarrierTrackingNumber,TEXT,Carrier tracking reference for the shipment.
+Sales.SalesOrderDetail,table,OrderQty,INTEGER,Number of units sold on this line.
+Sales.SalesOrderDetail,table,ProductID,INTEGER,Identifier of the product in the product master.
+Sales.SalesOrderDetail,table,SpecialOfferID,INTEGER,Promotion associated with the product on this line.
+Sales.SalesOrderDetail,table,UnitPrice,"DECIMAL_TEXT(19,4)",Sale price per unit before the line discount.
+Sales.SalesOrderDetail,table,UnitPriceDiscount,"DECIMAL_TEXT(19,4)",Fractional discount applied to the line unit price.
+Sales.SalesOrderDetail,table,LineTotal,"DECIMAL_TEXT(38,6)","Net merchandise revenue for a sales line after discount, excluding tax and freight. Equals quantity times unit price times one minus the discount fraction."
+Sales.SalesOrderDetail,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.SalesOrderDetail,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SalesOrderHeader,table,SalesOrderID,INTEGER,Identifier of the sales order.
+Sales.SalesOrderHeader,table,RevisionNumber,INTEGER,Revision counter for the order header.
+Sales.SalesOrderHeader,table,OrderDate,TEXT,Date the customer placed the order. Use this for sales periods and first-order cohorts.
+Sales.SalesOrderHeader,table,DueDate,TEXT,Promised delivery date for the sales order. A ship date after this date indicates a late shipment.
+Sales.SalesOrderHeader,table,ShipDate,TEXT,Recorded sales shipment date. Null indicates no recorded shipment.
+Sales.SalesOrderHeader,table,Status,INTEGER,"Sales order processing state, including shipped and cancelled orders."
+Sales.SalesOrderHeader,table,OnlineOrderFlag,INTEGER,Whether the customer placed the order online.
+Sales.SalesOrderHeader,table,SalesOrderNumber,TEXT,Business-facing sales order reference.
+Sales.SalesOrderHeader,table,PurchaseOrderNumber,TEXT,Customer purchase order reference for the sale.
+Sales.SalesOrderHeader,table,AccountNumber,TEXT,Account number recorded for the customer on this sale.
+Sales.SalesOrderHeader,table,CustomerID,INTEGER,Identifier of the customer account placing orders.
+Sales.SalesOrderHeader,table,SalesPersonID,INTEGER,"Salesperson credited with the order, if assigned."
+Sales.SalesOrderHeader,table,TerritoryID,INTEGER,Territory credited with the sale on this order. Use this for historical sales attribution.
+Sales.SalesOrderHeader,table,BillToAddressID,INTEGER,Identifier of the billing address.
+Sales.SalesOrderHeader,table,ShipToAddressID,INTEGER,Identifier of the delivery address.
+Sales.SalesOrderHeader,table,ShipMethodID,INTEGER,Identifier of the shipping service.
+Sales.SalesOrderHeader,table,CreditCardID,INTEGER,Card record used for payment when present.
+Sales.SalesOrderHeader,table,CreditCardApprovalCode,TEXT,Payment authorization reference for the card transaction.
+Sales.SalesOrderHeader,table,CurrencyRateID,INTEGER,Exchange rate linked to the order for currency conversion.
+Sales.SalesOrderHeader,table,SubTotal,"DECIMAL_TEXT(19,4)",Sum of discounted merchandise lines on the order. Excludes tax and freight. Count each order once.
+Sales.SalesOrderHeader,table,TaxAmt,"DECIMAL_TEXT(19,4)","Tax charged on the order, recorded once per header."
+Sales.SalesOrderHeader,table,Freight,"DECIMAL_TEXT(19,4)",Shipping charge recorded once per order.
+Sales.SalesOrderHeader,table,TotalDue,"DECIMAL_TEXT(38,4)","Total amount due including merchandise, taxes and freight."
+Sales.SalesOrderHeader,table,Comment,TEXT,Free-text order note.
+Sales.SalesOrderHeader,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.SalesOrderHeader,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SalesOrderHeaderSalesReason,table,SalesOrderID,INTEGER,Identifier of the sales order.
+Sales.SalesOrderHeaderSalesReason,table,SalesReasonID,INTEGER,Identifier of a reason associated with a sale.
+Sales.SalesOrderHeaderSalesReason,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SalesPerson,table,BusinessEntityID,INTEGER,Employee identifier of the salesperson.
+Sales.SalesPerson,table,TerritoryID,INTEGER,Current sales territory of the salesperson.
+Sales.SalesPerson,table,SalesQuota,"DECIMAL_TEXT(19,4)",Sales target assigned to the salesperson.
+Sales.SalesPerson,table,Bonus,"DECIMAL_TEXT(19,4)",Bonus amount recorded for the salesperson.
+Sales.SalesPerson,table,CommissionPct,"DECIMAL_TEXT(10,4)",Commission rate expressed as a fraction of eligible sales.
+Sales.SalesPerson,table,SalesYTD,"DECIMAL_TEXT(19,4)",Stored sales amount for the year to date at the snapshot.
+Sales.SalesPerson,table,SalesLastYear,"DECIMAL_TEXT(19,4)",Stored sales amount for the prior year at the snapshot.
+Sales.SalesPerson,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.SalesPerson,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SalesPersonQuotaHistory,table,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+Sales.SalesPersonQuotaHistory,table,QuotaDate,TEXT,Date identifying the quota period.
+Sales.SalesPersonQuotaHistory,table,SalesQuota,"DECIMAL_TEXT(19,4)",Sales target for the specified historical quota period.
+Sales.SalesPersonQuotaHistory,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.SalesPersonQuotaHistory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SalesReason,table,SalesReasonID,INTEGER,Identifier of a reason associated with a sale.
+Sales.SalesReason,table,Name,TEXT,Description of the reason for a sale.
+Sales.SalesReason,table,ReasonType,TEXT,Classification of the sales reason.
+Sales.SalesReason,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SalesTaxRate,table,SalesTaxRateID,INTEGER,Identifier of the tax rate record.
+Sales.SalesTaxRate,table,StateProvinceID,INTEGER,Identifier of the state or province.
+Sales.SalesTaxRate,table,TaxType,INTEGER,Code classifying the tax jurisdiction or tax type.
+Sales.SalesTaxRate,table,TaxRate,"DECIMAL_TEXT(10,4)",Applicable sales tax percentage.
+Sales.SalesTaxRate,table,Name,TEXT,Descriptive name of the tax rate.
+Sales.SalesTaxRate,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.SalesTaxRate,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SalesTerritory,table,TerritoryID,INTEGER,Identifier of the sales territory.
+Sales.SalesTerritory,table,Name,TEXT,Display name of the sales territory.
+Sales.SalesTerritory,table,CountryRegionCode,TEXT,Code identifying a country or region.
+Sales.SalesTerritory,table,Group,TEXT,Geographic group containing the territory.
+Sales.SalesTerritory,table,SalesYTD,"DECIMAL_TEXT(19,4)",Stored sales amount for the year to date at the snapshot.
+Sales.SalesTerritory,table,SalesLastYear,"DECIMAL_TEXT(19,4)",Stored sales amount for the prior year at the snapshot.
+Sales.SalesTerritory,table,CostYTD,"DECIMAL_TEXT(19,4)",Stored territory cost for the year to date.
+Sales.SalesTerritory,table,CostLastYear,"DECIMAL_TEXT(19,4)",Stored territory cost for the preceding year.
+Sales.SalesTerritory,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.SalesTerritory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SalesTerritoryHistory,table,BusinessEntityID,INTEGER,Salesperson identifier for the territory assignment.
+Sales.SalesTerritoryHistory,table,TerritoryID,INTEGER,Territory assigned to the salesperson during this period.
+Sales.SalesTerritoryHistory,table,StartDate,TEXT,First effective date of this record.
+Sales.SalesTerritoryHistory,table,EndDate,TEXT,"Last effective date of this record, with null indicating an open period where applicable."
+Sales.SalesTerritoryHistory,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.SalesTerritoryHistory,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.ShoppingCartItem,table,ShoppingCartItemID,INTEGER,Identifier of an individual cart entry.
+Sales.ShoppingCartItem,table,ShoppingCartID,TEXT,Identifier grouping items in a shopping cart.
+Sales.ShoppingCartItem,table,Quantity,INTEGER,Number of units of this product in the cart.
+Sales.ShoppingCartItem,table,ProductID,INTEGER,Identifier of the product in the product master.
+Sales.ShoppingCartItem,table,DateCreated,TEXT,Date the item was added to the cart.
+Sales.ShoppingCartItem,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SpecialOffer,table,SpecialOfferID,INTEGER,Identifier of the applicable promotional offer.
+Sales.SpecialOffer,table,Description,TEXT,Description of the promotion and its eligibility.
+Sales.SpecialOffer,table,DiscountPct,"DECIMAL_TEXT(10,4)",Offer discount expressed as a fraction of the price.
+Sales.SpecialOffer,table,Type,TEXT,Promotional offer classification.
+Sales.SpecialOffer,table,Category,TEXT,Customer segment or channel targeted by the offer.
+Sales.SpecialOffer,table,StartDate,TEXT,First effective date of this record.
+Sales.SpecialOffer,table,EndDate,TEXT,"Last effective date of this record, with null indicating an open period where applicable."
+Sales.SpecialOffer,table,MinQty,INTEGER,Minimum quantity eligible for the promotion.
+Sales.SpecialOffer,table,MaxQty,INTEGER,"Maximum eligible quantity, with null indicating no maximum."
+Sales.SpecialOffer,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.SpecialOffer,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.SpecialOfferProduct,table,SpecialOfferID,INTEGER,Identifier of the applicable promotional offer.
+Sales.SpecialOfferProduct,table,ProductID,INTEGER,Identifier of the product in the product master.
+Sales.SpecialOfferProduct,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.SpecialOfferProduct,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.Store,table,BusinessEntityID,INTEGER,Store identifier used for the associated sales account.
+Sales.Store,table,Name,TEXT,Store trading name.
+Sales.Store,table,SalesPersonID,INTEGER,Business entity identifier of the assigned salesperson.
+Sales.Store,table,Demographics,TEXT,Structured store profile such as business size and annual sales.
+Sales.Store,table,rowguid,TEXT,Globally unique row identifier used for tracking or replication.
+Sales.Store,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+Sales.vIndividualCustomer,view,BusinessEntityID,INTEGER,"Person identifier for the individual customer, distinct from the sales account ID."
+Sales.vIndividualCustomer,view,Title,TEXT,Courtesy title or honorific of the person.
+Sales.vIndividualCustomer,view,FirstName,TEXT,Given name of the person.
+Sales.vIndividualCustomer,view,MiddleName,TEXT,Middle name or initial of the person.
+Sales.vIndividualCustomer,view,LastName,TEXT,Family name of the person.
+Sales.vIndividualCustomer,view,Suffix,TEXT,Suffix appended to the name.
+Sales.vIndividualCustomer,view,PhoneNumber,TEXT,Telephone number associated with the person.
+Sales.vIndividualCustomer,view,PhoneNumberType,TEXT,Description of the telephone number type.
+Sales.vIndividualCustomer,view,EmailAddress,TEXT,Email address for the person or reviewer.
+Sales.vIndividualCustomer,view,EmailPromotion,INTEGER,"Email promotion preference code, distinguishing no offers, company offers and partner offers."
+Sales.vIndividualCustomer,view,AddressType,TEXT,"Purpose of the address, such as billing or shipping."
+Sales.vIndividualCustomer,view,AddressLine1,TEXT,Primary street address line.
+Sales.vIndividualCustomer,view,AddressLine2,TEXT,Additional address details such as unit or suite.
+Sales.vIndividualCustomer,view,City,TEXT,City or locality of the address.
+Sales.vIndividualCustomer,view,StateProvinceName,TEXT,State or province name for the address.
+Sales.vIndividualCustomer,view,PostalCode,TEXT,Postal routing code for the address.
+Sales.vIndividualCustomer,view,CountryRegionName,TEXT,Country or region name for the address.
+Sales.vIndividualCustomer,view,Demographics,TEXT,Structured demographic information about the person.
+Sales.vSalesPerson,view,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+Sales.vSalesPerson,view,Title,TEXT,Courtesy title or honorific of the person.
+Sales.vSalesPerson,view,FirstName,TEXT,Given name of the person.
+Sales.vSalesPerson,view,MiddleName,TEXT,Middle name or initial of the person.
+Sales.vSalesPerson,view,LastName,TEXT,Family name of the person.
+Sales.vSalesPerson,view,Suffix,TEXT,Suffix appended to the name.
+Sales.vSalesPerson,view,JobTitle,TEXT,Job title held by the employee.
+Sales.vSalesPerson,view,PhoneNumber,TEXT,Telephone number associated with the person.
+Sales.vSalesPerson,view,PhoneNumberType,TEXT,Description of the telephone number type.
+Sales.vSalesPerson,view,EmailAddress,TEXT,Email address for the person or reviewer.
+Sales.vSalesPerson,view,EmailPromotion,INTEGER,"Email promotion preference code, distinguishing no offers, company offers and partner offers."
+Sales.vSalesPerson,view,AddressLine1,TEXT,Primary street address line.
+Sales.vSalesPerson,view,AddressLine2,TEXT,Additional address details such as unit or suite.
+Sales.vSalesPerson,view,City,TEXT,City or locality of the address.
+Sales.vSalesPerson,view,StateProvinceName,TEXT,State or province name for the address.
+Sales.vSalesPerson,view,PostalCode,TEXT,Postal routing code for the address.
+Sales.vSalesPerson,view,CountryRegionName,TEXT,Country or region name for the address.
+Sales.vSalesPerson,view,TerritoryName,TEXT,Name of the assigned sales territory.
+Sales.vSalesPerson,view,TerritoryGroup,TEXT,Geographic group of the assigned sales territory.
+Sales.vSalesPerson,view,SalesQuota,"DECIMAL_TEXT(19,4)",Sales target assigned to the salesperson.
+Sales.vSalesPerson,view,SalesYTD,"DECIMAL_TEXT(19,4)",Stored sales amount for the year to date at the snapshot.
+Sales.vSalesPerson,view,SalesLastYear,"DECIMAL_TEXT(19,4)",Stored sales amount for the prior year at the snapshot.
+Sales.vStoreWithAddresses,view,BusinessEntityID,INTEGER,Identifier of the business entity represented by this record.
+Sales.vStoreWithAddresses,view,Name,TEXT,Store name.
+Sales.vStoreWithAddresses,view,AddressType,TEXT,"Purpose of the address, such as billing or shipping."
+Sales.vStoreWithAddresses,view,AddressLine1,TEXT,Primary street address line.
+Sales.vStoreWithAddresses,view,AddressLine2,TEXT,Additional address details such as unit or suite.
+Sales.vStoreWithAddresses,view,City,TEXT,City or locality of the address.
+Sales.vStoreWithAddresses,view,StateProvinceName,TEXT,State or province name for the address.
+Sales.vStoreWithAddresses,view,PostalCode,TEXT,Postal routing code for the address.
+Sales.vStoreWithAddresses,view,CountryRegionName,TEXT,Country or region name for the address.
+Sales.vStoreWithContacts,view,BusinessEntityID,INTEGER,Store identifier for the contact association.
+Sales.vStoreWithContacts,view,Name,TEXT,Store name.
+Sales.vStoreWithContacts,view,ContactType,TEXT,Business role of the contact.
+Sales.vStoreWithContacts,view,Title,TEXT,Courtesy title or honorific of the person.
+Sales.vStoreWithContacts,view,FirstName,TEXT,Given name of the person.
+Sales.vStoreWithContacts,view,MiddleName,TEXT,Middle name or initial of the person.
+Sales.vStoreWithContacts,view,LastName,TEXT,Family name of the person.
+Sales.vStoreWithContacts,view,Suffix,TEXT,Suffix appended to the name.
+Sales.vStoreWithContacts,view,PhoneNumber,TEXT,Telephone number associated with the person.
+Sales.vStoreWithContacts,view,PhoneNumberType,TEXT,Description of the telephone number type.
+Sales.vStoreWithContacts,view,EmailAddress,TEXT,Email address for the person or reviewer.
+Sales.vStoreWithContacts,view,EmailPromotion,INTEGER,"Email promotion preference code, distinguishing no offers, company offers and partner offers."
+dbo.AWBuildVersion,table,SystemInformationID,INTEGER,Identifier of the database version record.
+dbo.AWBuildVersion,table,Database Version,TEXT,Version of the AdventureWorks database build.
+dbo.AWBuildVersion,table,VersionDate,TEXT,Release date of the database version.
+dbo.AWBuildVersion,table,ModifiedDate,TEXT,Last recorded modification timestamp for this row.
+dbo.DatabaseLog,table,DatabaseLogID,INTEGER,Identifier of a database change event.
+dbo.DatabaseLog,table,PostTime,TEXT,Timestamp of the database change.
+dbo.DatabaseLog,table,DatabaseUser,TEXT,Database principal responsible for the change.
+dbo.DatabaseLog,table,Event,TEXT,Type of database change recorded.
+dbo.DatabaseLog,table,Schema,TEXT,Schema affected by the change.
+dbo.DatabaseLog,table,Object,TEXT,Database object affected by the change.
+dbo.DatabaseLog,table,TSQL,TEXT,SQL statement associated with the database change.
+dbo.DatabaseLog,table,XmlEvent,TEXT,Structured event payload describing the change.
+dbo.ErrorLog,table,ErrorLogID,INTEGER,Identifier of a logged database error.
+dbo.ErrorLog,table,ErrorTime,TEXT,Timestamp of the failure.
+dbo.ErrorLog,table,UserName,TEXT,Database user associated with the error.
+dbo.ErrorLog,table,ErrorNumber,INTEGER,Database engine error code.
+dbo.ErrorLog,table,ErrorSeverity,INTEGER,Severity level of the error.
+dbo.ErrorLog,table,ErrorState,INTEGER,Engine state code identifying the error context.
+dbo.ErrorLog,table,ErrorProcedure,TEXT,Routine in which the error occurred.
+dbo.ErrorLog,table,ErrorLine,INTEGER,Line number associated with the failure.
+dbo.ErrorLog,table,ErrorMessage,TEXT,Diagnostic text describing the error.

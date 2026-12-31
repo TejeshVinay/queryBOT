@@ -1,0 +1,302 @@
+[
+  {
+    "case": 1,
+    "category": "synonym",
+    "prompt": "Did we discuss duplicate remittances?",
+    "query": "duplicate remittances",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      10.499400000071546,
+      8.953000000019529,
+      10.772200000019438,
+      8.725400000002992
+    ]
+  },
+  {
+    "case": 2,
+    "category": "synonym",
+    "prompt": "Recall our discussion about delayed shipments.",
+    "query": "delayed shipments",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      5.730999999968844,
+      5.398100000093109,
+      8.729199999947923,
+      5.27050000005147
+    ]
+  },
+  {
+    "case": 3,
+    "category": "synonym",
+    "prompt": "Recall the cancelled onboarding walkthrough.",
+    "query": "cancelled onboarding walkthrough",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      5.244000000061533,
+      6.137399999943227,
+      7.133800000019619,
+      5.62600000000657
+    ]
+  },
+  {
+    "case": 4,
+    "category": "paraphrase",
+    "prompt": "Recall the time until tickets are resolved.",
+    "query": "tickets resolution time",
+    "route": "recall",
+    "rank": null,
+    "candidate_count": 0,
+    "warm_samples_ms": [
+      4.2068999999855805,
+      4.313000000024658,
+      4.105600000002596,
+      3.9281000000528365
+    ]
+  },
+  {
+    "case": 5,
+    "category": "business",
+    "prompt": "Recall our discussion about customer attrition.",
+    "query": "customer attrition",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      6.3720000000557775,
+      6.796000000008462,
+      7.3479000000133965,
+      7.814400000029309
+    ]
+  },
+  {
+    "case": 6,
+    "category": "business",
+    "prompt": "Recall the overdue vendor bills.",
+    "query": "unpaid vendor invoices",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      6.269000000088454,
+      7.449899999983245,
+      6.888900000035392,
+      7.881399999973837
+    ]
+  },
+  {
+    "case": 7,
+    "category": "business",
+    "prompt": "Recall our previous discussion about operating costs.",
+    "query": "operating costs",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      8.867000000009284,
+      63.10829999995349,
+      7.91110000000117,
+      6.5995999999586274
+    ]
+  },
+  {
+    "case": 8,
+    "category": "business",
+    "prompt": "Recall the sales after deductions.",
+    "query": "sales after deductions",
+    "route": "recall",
+    "rank": null,
+    "candidate_count": 0,
+    "warm_samples_ms": [
+      4.549300000007861,
+      4.348299999946903,
+      4.2218000000957545,
+      5.089600000019345
+    ]
+  },
+  {
+    "case": 9,
+    "category": "technical",
+    "prompt": "Recall the cursor-based pagination decision.",
+    "query": "cursor pagination",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      7.850700000062716,
+      7.423199999948338,
+      7.750700000087818,
+      7.754599999998391
+    ]
+  },
+  {
+    "case": 10,
+    "category": "technical",
+    "prompt": "Recall the database failover drills.",
+    "query": "database failover drills",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      7.420200000069599,
+      5.30679999997119,
+      5.422400000043126,
+      5.657599999949525
+    ]
+  },
+  {
+    "case": 11,
+    "category": "technical",
+    "prompt": "Recall the concurrency bug in the queue consumer.",
+    "query": "race condition queue consumer",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      6.384900000057314,
+      6.5450999999256965,
+      7.287199999950644,
+      6.341700000007222
+    ]
+  },
+  {
+    "case": 12,
+    "category": "technical",
+    "prompt": "Recall the historical partition reprocessing.",
+    "query": "historical partition reprocessing",
+    "route": "recall",
+    "rank": null,
+    "candidate_count": 0,
+    "warm_samples_ms": [
+      3.265100000021448,
+      3.659299999981158,
+      4.852000000028056,
+      3.86690000004819
+    ]
+  },
+  {
+    "case": 13,
+    "category": "acronym",
+    "prompt": "Recall the support SLA.",
+    "query": "support SLA",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      6.096500000012384,
+      5.47950000009223,
+      7.290300000022398,
+      7.080200000018522
+    ]
+  },
+  {
+    "case": 14,
+    "category": "acronym",
+    "prompt": "Recall the incident MTTR.",
+    "query": "incident MTTR",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      6.30809999995563,
+      5.736000000069907,
+      4.980999999929736,
+      5.797499999971478
+    ]
+  },
+  {
+    "case": 15,
+    "category": "acronym",
+    "prompt": "Recall the QRR dashboard.",
+    "query": "quarterly recurring revenue dashboard",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      4.804499999977452,
+      6.013899999970818,
+      5.2977000000282715,
+      4.788999999959742
+    ]
+  },
+  {
+    "case": 16,
+    "category": "abbreviation",
+    "prompt": "Recall the service migration to K8s.",
+    "query": "service K8s",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      6.851799999935793,
+      9.439300000053663,
+      5.980899999940448,
+      5.228000000101929
+    ]
+  },
+  {
+    "case": 17,
+    "category": "indirect",
+    "prompt": "What did we decide about the morning dashboard?",
+    "query": "morning dashboard",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      4.943000000025677,
+      5.116000000043641,
+      6.519800000091891,
+      7.3524000000588785
+    ]
+  },
+  {
+    "case": 18,
+    "category": "indirect",
+    "prompt": "What did we name the consolidated report?",
+    "query": "consolidated report",
+    "route": "recall",
+    "rank": 1,
+    "candidate_count": 1,
+    "warm_samples_ms": [
+      5.818900000008398,
+      4.902600000036728,
+      6.26810000005662,
+      5.860700000084762
+    ]
+  },
+  {
+    "case": 19,
+    "category": "ambiguous",
+    "prompt": "What did we decide about that?",
+    "query": "that",
+    "route": "current",
+    "rank": null,
+    "candidate_count": 0,
+    "warm_samples_ms": [
+      4.0715000000091095,
+      6.595299999958115,
+      3.3773000000110187,
+      3.661899999997331
+    ]
+  },
+  {
+    "case": 20,
+    "category": "ambiguous",
+    "prompt": "Remind me what came out of it.",
+    "query": "outcome",
+    "route": "current",
+    "rank": null,
+    "candidate_count": 0,
+    "warm_samples_ms": [
+      3.9464999999836436,
+      3.7641000000121494,
+      3.8449999999556894,
+      4.7706999999945765
+    ]
+  }
+]

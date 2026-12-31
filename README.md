@@ -1,8 +1,8 @@
 # QueryBOT
 
-A model-independent conversational analyst for structured data. The local build
-supports authenticated investigations over trusted SQLite and DuckDB fixtures,
-and an Excel-based workflow for drafting and reviewing deterministic grouping rules.
+A model-independent conversational analyst for structured data. The local prototype
+supports read-only SQLite, DuckDB and Oracle investigations and an Excel-based
+workflow for drafting and reviewing deterministic grouping rules.
 
 The supplied QueryBOT Comprehensive Implementation Plan (M00–M13) governs the
 active roadmap. The implementation checkpoint describes completed work and
@@ -90,10 +90,27 @@ Select **Chinook** and try “How many artists are in Chinook? Verify with SQL.�
 Vite proxies `/api` to port 8000. Open [healthz](http://127.0.0.1:8000/api/healthz)
 for liveness or [readyz](http://127.0.0.1:8000/api/readyz) for database and worker readiness.
 
-The automatic demo connection applies only to the Vite development UI on a
-loopback address. Deployed builds still require an access token from the
-configured OpenID Connect (OIDC) provider and a workspace UUID if the account
-belongs to multiple workspaces.
+The local launcher opens the demo workspace on loopback without a login form.
+Other deployments use the configured identity provider.
+
+**Data Sources → Connect database** accepts standalone SQLite and DuckDB files.
+QueryBOT copies the file to its data directory and reads the copy. For Oracle,
+provide a hostname, port, service, credentials and optional schema. Use a
+read-only database account. The password stays in process memory. After restarting
+the backend, reconnect using the same display name.
+
+**Knowledge → Business glossary** accepts a JSON dictionary for the selected source.
+Each object in the array names a table, an optional schema and table definition,
+and a map of column names to business definitions. For example
+
+```json
+[{"table":"Orders","definition":"One row per order","columns":{"OrderDate":"Date the order was placed"}}]
+```
+
+**Quality** is the default chat mode. It selects relevant analytical skills,
+searches the catalog, and checks the proposed answer against the question and
+executed results. The investigation has a five-minute deadline. Use **View activity**
+for the steps and **Evidence** for each answer's result tables, exact SQL and exports.
 
 ### Optional: register the alert fixture
 
@@ -144,7 +161,18 @@ the agent analyzes. It stores:
 Chinook's original tables stay in `fixtures/chinook/Chinook.sqlite` and are read
 in place. PostgreSQL can hold copies of returned rows as saved evidence, but
 registering a source does not copy its entire database. The OpenRouter key is
-backend configuration, not part of the PostgreSQL data model.
+  backend configuration, not part of the PostgreSQL data model.
+
+Chat history and saved analytical evidence are retrieved separately. Explicit
+historical recall searches the original private exchanges without running SQL
+against a data source. New recall answers retain links to the cited exchanges
+after reopening the chat; a link is shown only while its lineage is still
+accessible. Evidence scope checks compare the declared source, table,
+population, grain, filters and time window. A matching saved snapshot is not
+proof of live values, and older artifacts with missing scope are not treated
+as matches. Run the usual Alembic upgrade to apply `0028_historical_citations`
+before starting the updated backend. It does not backfill citation links for
+answers written before the migration.
 
 Live Oracle and AIaaS acceptance and real container isolation are separate
 deployment gates. The Windows local build keeps production sources and
@@ -172,6 +200,8 @@ publishes on loopback. Staging stays unready until the production datasource
 isolation gate has been verified.
 
 ## Tests
+
+See [Agent and memory implementation](AGENT_MEMORY.md) for the chat execution flow, memory storage and permission model, and automated and manual acceptance cases with expected results.
 
 ```powershell
 # Backend — starts an embedded PostgreSQL 16.2 automatically

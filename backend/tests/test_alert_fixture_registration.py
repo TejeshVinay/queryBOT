@@ -13,7 +13,7 @@ from app.connectors.registry import ConnectorRegistry
 from app.contracts.enums import AuthKind, Role
 from app.contracts.scope import RequestScope
 from app.db import get_engine
-from app.grouping import DraftRule, FixedWindow, create_rule, decide_rule, run_rule, validate_rule
+from app.grouping import DraftRule, FixedWindow, ReviewPolicy, configure_review, create_rule, decide_rule, run_rule, submit_rule, validate_rule
 from scripts.register_alerts_fixture import FIXTURES, register
 
 
@@ -89,6 +89,10 @@ def test_alert_fixture_patterns_and_grouping(migrated_settings, seed, tmp_path):
         contract_id = UUID(create_rule(session, scope, source_id, draft)["id"])
         validated = validate_rule(session, registry, scope, contract_id, time.monotonic() + 15)
         assert validated["validation"]["coverage"] == pytest.approx(2 / 6)
-        decide_rule(session, scope, contract_id, True, "Verified against the bundled CSV")
+        configure_review(session, scope, source_id, ReviewPolicy(expected_version=0, reviewers=[seed.alice], approvers=[seed.bob]))
+        submit_rule(session, scope, contract_id, "Check the bundled CSV")
+        reviewer = RequestScope(user_id=seed.bob, workspace_id=seed.workspace_a,
+                                roles=frozenset({Role.MEMBER}), auth_kind=AuthKind.FIXTURE)
+        decide_rule(session, reviewer, contract_id, True, "Verified against the bundled CSV")
         run = run_rule(session, registry, scope, contract_id, time.monotonic() + 15)
         assert [[member["value"] for member in group["members"]] for group in run["groups"]] == [["0004", "0005"]]

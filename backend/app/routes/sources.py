@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.agent.catalog import browse_catalog, synchronize_catalog
 from app.agent.discoveries import search_discoveries
 from app.agent.memory import SaveMemory, delete_memory, list_memories, save_memory
-from app.agent.semantic import SemanticDraft, create_draft, list_entries, publish_entry
+from app.agent.semantic import Description, Name, SemanticDraft, create_draft, import_definitions, list_entries, publish_entry
 from app.auth import get_scope, require_data_owner
 from app.connectors.registry import ConnectorRegistry
 from app.connectors.sqlite import SQLiteConnector, sqlite_identifier
@@ -114,6 +114,30 @@ def source_discoveries(source_id: UUID, request: Request, scope: RequestScope = 
              "freshness": item["freshness"], "row_count": item["row_count"],
              **{key: item["discovery"].get(key) for key in ("kind", "table", "column", "verification")}}
             for item in records]
+
+
+class DictionaryTable(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    table: Name
+    schema_name: Name | None = None
+    definition: Description | None = None
+    columns: dict[Name, Description] = Field(default_factory=dict)
+
+
+@router.post("/sources/{source_id}/definitions")
+def publish_dictionary(source_id: UUID, body: list[DictionaryTable], request: Request,
+                       scope: RequestScope = Depends(get_scope), session: Session = Depends(get_session)):
+    entries = []
+    for table in body:
+        fields = {"table": table.table, "schema_name": table.schema_name, "provenance": "Imported business dictionary"}
+        if table.definition:
+            entries.append(SemanticDraft(**fields, kind="table_annotation", name=table.table, definition=table.definition))
+        for column, definition in table.columns.items():
+            entries.append(SemanticDraft(**fields, kind="column_annotation", name=column, column=column, definition=definition))
+    if not entries:
+        raise AppError(ErrorCode.INVALID_ARGS, "The dictionary contains no definitions.")
+    return import_definitions(session, ConnectorRegistry(request.app.state.settings), scope, source_id,
+                              entries, time.monotonic() + 300)
 
 
 @router.post("/sources/{source_id}/semantics", status_code=201)

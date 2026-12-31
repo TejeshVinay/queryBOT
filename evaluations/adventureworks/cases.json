@@ -1,0 +1,44 @@
+[
+  {
+    "id": "orders",
+    "question": "How many distinct sales orders were placed in calendar 2024? Return one count and explain which date you used.",
+    "sql": "SELECT count(distinct SalesOrderID) AS orders FROM [Sales.SalesOrderHeader] WHERE OrderDate >= '2024-01-01' AND OrderDate < '2025-01-01'"
+  },
+  {
+    "id": "revenue",
+    "question": "For 2024 sales, give one row with merchandise revenue after line discounts, sales tax, and freight as three separate amounts. Exclude tax and freight from merchandise revenue. Round each to cents. Explain how you avoided counting header amounts more than once.",
+    "sql": "SELECT round(sum(SubTotal),2),round(sum(TaxAmt),2),round(sum(Freight),2) FROM [Sales.SalesOrderHeader] WHERE OrderDate >= '2024-01-01' AND OrderDate < '2025-01-01'"
+  },
+  {
+    "id": "inventory",
+    "question": "Which five products have the most units on hand across all locations? Show product name and total units. Break ties by ascending product ID. State what the inventory date means.",
+    "sql": "SELECT p.Name,sum(i.Quantity) FROM [Production.ProductInventory] i JOIN [Production.Product] p USING(ProductID) GROUP BY p.ProductID ORDER BY 2 DESC,p.ProductID LIMIT 5",
+    "ordered": true
+  },
+  {
+    "id": "supplier",
+    "question": "Rank the top 10 suppliers by risk, defined here as largest average product lead time. Show company name and average lead time in days, breaking ties by supplier ID ascending. Explain what the ranking measures.",
+    "sql": "SELECT v.Name,avg(p.AverageLeadTime) FROM [Purchasing.ProductVendor] p JOIN [Purchasing.Vendor] v USING(BusinessEntityID) GROUP BY v.BusinessEntityID,v.Name ORDER BY 2 DESC,v.BusinessEntityID LIMIT 10",
+    "ordered": true
+  },
+  {
+    "id": "shipping",
+    "question": "Show shipping delays for 2024 orders by territory and product category. Count distinct orders in each group, late orders shipped after the due date, and overall distinct orders. Explain membership overlap and quantify the difference.",
+    "sql": "SELECT h.TerritoryID,s.ProductCategoryID,count(DISTINCT h.SalesOrderID),count(DISTINCT CASE WHEN h.ShipDate>h.DueDate THEN h.SalesOrderID END) FROM [Sales.SalesOrderHeader] h JOIN [Sales.SalesOrderDetail] d USING(SalesOrderID) JOIN [Production.Product] p USING(ProductID) JOIN [Production.ProductSubcategory] s USING(ProductSubcategoryID) WHERE h.OrderDate >= '2024-01-01' AND h.OrderDate < '2025-01-01' GROUP BY 1,2"
+  },
+  {
+    "id": "margin",
+    "question": "Calculate historical gross margin for 2024 sales lines. Use LineTotal less OrderQty times historical StandardCost on the order date, inclusive effective dates, null end means still effective. Exclude unmatched lines from both revenue and cost. Report matched revenue, gross profit, margin percent and unmatched sales lines. Explain the coverage limitation.",
+    "sql": "WITH matched AS (SELECT d.LineTotal,d.OrderQty,c.StandardCost,row_number() over(partition by d.SalesOrderID,d.SalesOrderDetailID order by c.StartDate DESC) AS rn FROM [Sales.SalesOrderHeader] h JOIN [Sales.SalesOrderDetail] d USING(SalesOrderID) LEFT JOIN [Production.ProductCostHistory] c ON c.ProductID=d.ProductID AND c.StartDate<=h.OrderDate AND (c.EndDate IS NULL OR c.EndDate>=h.OrderDate) WHERE h.OrderDate>='2024-01-01' AND h.OrderDate<'2025-01-01') SELECT sum(CASE WHEN StandardCost IS NOT NULL THEN LineTotal END),sum(LineTotal-OrderQty*StandardCost),100.0*sum(LineTotal-OrderQty*StandardCost)/sum(CASE WHEN StandardCost IS NOT NULL THEN LineTotal END),count(*)-count(StandardCost) FROM matched WHERE rn=1"
+  },
+  {
+    "id": "cohorts",
+    "question": "Calculate retention and revenue by customer cohort. Cohort is the month of the customer's first order in their entire history. Include the 2024 cohorts. Retention is the fraction of customers buying again in the following calendar month. Revenue is the sum of order subtotals in that following month. Identify the cohort with the highest retention.",
+    "sql": "WITH first_order AS (SELECT CustomerID,min(OrderDate) AS first_date FROM [Sales.SalesOrderHeader] GROUP BY 1), cohorts AS (SELECT CustomerID,substr(first_date,1,7) AS month FROM first_order WHERE first_date LIKE '2024%') SELECT month,count(DISTINCT h.CustomerID)*1.0/count(DISTINCT c.CustomerID),coalesce(sum(h.SubTotal),0) FROM cohorts c LEFT JOIN [Sales.SalesOrderHeader] h ON h.CustomerID=c.CustomerID AND substr(h.OrderDate,1,7)=strftime('%Y-%m',date(c.month||'-01','+1 month')) GROUP BY month ORDER BY month"
+  },
+  {
+    "id": "manufacturing",
+    "question": "As of December 31, 2024, for product ID 771, recursively expand the active bill of materials. For one unit of the finished product, show each component ID and total quantity needed across all paths, including intermediate assemblies. Multiply quantities down each path. Use inclusive effective dates and treat a missing end date as open. Explain how repeated components are handled.",
+    "sql": "WITH RECURSIVE tree(id,qty,path) AS (SELECT 771,1.0,',771,' UNION ALL SELECT b.ComponentID,t.qty*b.PerAssemblyQty,t.path||b.ComponentID||',' FROM tree t JOIN [Production.BillOfMaterials] b ON b.ProductAssemblyID=t.id WHERE date(b.StartDate)<='2024-12-31' AND (b.EndDate IS NULL OR date(b.EndDate)>='2024-12-31') AND instr(t.path,','||b.ComponentID||',')=0) SELECT id,sum(qty) FROM tree WHERE id<>771 GROUP BY id ORDER BY id"
+  }
+]

@@ -27,3 +27,5 @@ can become operational only through QueryBOT's approval process.
 If the user specifies a required grouped fraction of eligible records, capture
 it as minimum coverage. Keep that requirement distinct from workbook confidence
 until the user defines how confidence is measured.
+
+For agent-discovered rules, distinguish frequent population filters from membership conditions. Reserve one source execution for propose_grouping_rule, which previews the exact candidate using the deterministic governed executor. Assess coverage, unmatched reasons, group sizes, and overlap before presenting it. A preview is provisional until the saved immutable version has been validated and approved. If reviewed correction history exists, inspect_grouping_feedback and find_grouping_feedback expose reviewed reasons and approved versioned refinements; do not generalize a single removal into an exclusion without independent validation.

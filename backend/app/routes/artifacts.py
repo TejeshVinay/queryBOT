@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from openpyxl import Workbook
 
 from app.auth import get_scope
+from app.analytical_dataset import load_result
 from app.contracts.errors import AppError, ErrorCode
 from app.contracts.scope import RequestScope
 from app.db import get_session
@@ -35,9 +36,8 @@ def get_artifact(artifact_id: UUID, request: Request, offset: int = Query(0, ge=
                  scope: RequestScope = Depends(get_scope), session: Session = Depends(get_session)):
     settings = request.app.state.settings
     artifact = _authorized(session, scope, artifact_id, settings.result_ttl_seconds)
-    result = json.loads(artifact.result_json)
     page_size = min(limit or settings.grid_default_limit, settings.grid_max_limit)
-    result["rows"] = result["rows"][offset:offset + page_size]
+    result = load_result(artifact.result_json, offset=offset, limit=page_size)
     result["next_offset"] = offset + page_size if offset + page_size < result["row_count"] else None
     return {"id": str(artifact.id), "source_id": str(artifact.source_id), "sql": artifact.sql,
             **result}
@@ -53,7 +53,7 @@ def _csv_cell(value):
 def export_artifact(artifact_id: UUID, request: Request, scope: RequestScope = Depends(get_scope),
                     session: Session = Depends(get_session)):
     artifact = _authorized(session, scope, artifact_id, request.app.state.settings.result_ttl_seconds)
-    result = json.loads(artifact.result_json)
+    result = load_result(artifact.result_json)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow([_csv_cell(value) for value in result["columns"]])
@@ -66,7 +66,7 @@ def export_artifact(artifact_id: UUID, request: Request, scope: RequestScope = D
 def export_artifact_xlsx(artifact_id: UUID, request: Request, scope: RequestScope = Depends(get_scope),
                          session: Session = Depends(get_session)):
     artifact = _authorized(session, scope, artifact_id, request.app.state.settings.result_ttl_seconds)
-    result = json.loads(artifact.result_json)
+    result = load_result(artifact.result_json)
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet("Results")
     # Prefix spreadsheet formulas so cell content is never executed on opening.

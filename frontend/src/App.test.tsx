@@ -11,7 +11,7 @@ describe("QueryBOT investigation", () => {
     render(<App localDemo />);
     expect(screen.queryByLabelText("Access token")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "What would you like to investigate?" })).toBeInTheDocument();
-    expect(fetchSpy.mock.calls[0][1].headers.get("Authorization")).toBe("Bearer fixture:fixture:demo");
+    expect(fetchSpy.mock.calls[0][1].headers.has("Authorization")).toBe(false);
     expect(fetchSpy.mock.calls[0][1].headers.has("X-Workspace-Id")).toBe(false);
   });
 
@@ -71,6 +71,41 @@ describe("QueryBOT investigation", () => {
     fireEvent.change(screen.getByLabelText("Access token"), { target: { value: "invalid" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(await screen.findByRole("status")).toHaveTextContent("invalid credentials");
+  });
+
+  it("focuses the original exchange when a restored historical citation is opened", async () => {
+    const routes: Record<string, unknown> = {
+      "/api/sources": [], "/api/conversations": [{ id: "recap", title: "Saved recap" }],
+      "/api/conversations/recap": { messages: [{ role: "assistant", content: "Here's the recap.",
+        historical_references: [{ conversation_id: "original", assistant_sequence: 1,
+          created_at: "2026-12-28T12:00:00Z", label: "How many alerts?" }] }] },
+      "/api/conversations/original": { messages: [{ role: "assistant", sequence: 1, content: "Twelve alerts." },
+        { role: "assistant", sequence: 3, content: "Latest response." }] },
+    };
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => ({ ok: true, json: async () => routes[path] })));
+    render(<App localDemo />);
+    fireEvent.click(await screen.findByRole("button", { name: "Saved recap" }));
+    fireEvent.click(await screen.findByRole("button", { name: /How many alerts/ }));
+    const original = await screen.findByText("Twelve alerts.");
+    await waitFor(() => expect(original.closest("article")).toHaveFocus());
+  });
+
+  it("persists the previous-chat control for the open conversation", async () => {
+    const fetchSpy = vi.fn(async (path: string) => ({ ok: true, json: async () => {
+      if (path === "/api/conversations") return [{ id: "private", title: "My conversation" }];
+      if (path === "/api/conversations/private") return { messages: [], memory_settings: { previous_chats: true } };
+      if (path.endsWith("/memory/settings")) return { previous_chats: false };
+      return [];
+    } }));
+    vi.stubGlobal("fetch", fetchSpy);
+    render(<App localDemo />);
+    fireEvent.click(await screen.findByRole("button", { name: "My conversation" }));
+    const setting = await screen.findByRole("checkbox", { name: "Reference previous chats" });
+    expect(setting).toBeChecked();
+    fireEvent.click(setting);
+    await waitFor(() => expect(setting).not.toBeChecked());
+    expect(fetchSpy).toHaveBeenCalledWith("/api/conversations/private/memory/settings",
+      expect.objectContaining({ method: "PATCH", body: '{"previous_chats":false}' }));
   });
 
   it("waits for the server run ID before cancelling an investigation", async () => {

@@ -61,6 +61,19 @@ class ConnectorRegistry:
                     or session.get(ManagedDataset, source.id) is None or not path_for(self._settings, source).is_file()):
                 raise AppError(ErrorCode.SOURCE_UNAVAILABLE, "managed datasource unavailable")
             return ResolvedSource(source, self._duckdb(path_for(self._settings, source)), source.grant_epoch)
+        if self._settings.local_prototype and source.connection_ref == "prototype" and source.created_by == scope.user_id:
+            if source.kind == "oracle":
+                connection = self._settings._oracle_sessions.get(source.id)
+                if connection is None:
+                    raise AppError(ErrorCode.SOURCE_UNAVAILABLE, "Reconnect Oracle in Data Sources.")
+                config, secret = connection
+                connector = OracleConnector(config, environ={config.password_env: secret.get_secret_value()})
+            else:
+                path = self.prototype_path(source)
+                if not path.is_file():
+                    raise AppError(ErrorCode.SOURCE_UNAVAILABLE, "Database file unavailable")
+                connector = SQLiteConnector(path) if source.kind == "sqlite" else self._duckdb(path)
+            return ResolvedSource(source, connector, source.grant_epoch)
         # External production sources are gated. Locally resolve only configured fixtures.
         config = self._aliases().get(source.connection_ref)
         if (not self._settings.is_local or not isinstance(config, dict)
@@ -78,6 +91,9 @@ class ConnectorRegistry:
             raise AppError(ErrorCode.SOURCE_UNAVAILABLE, "datasource unavailable")
         connector = SQLiteConnector(path) if source.kind == "sqlite" else self._duckdb(path)
         return ResolvedSource(source, connector, source.grant_epoch)
+
+    def prototype_path(self, source):
+        return Path(self._settings.data_root).resolve() / "databases" / str(source.workspace_id) / f"{source.id}.{source.kind}"
 
     def _duckdb(self, path):
         return DuckDBConnector(path, runner=DuckDBJobRunner(self._settings.worker_ipc_max_bytes),

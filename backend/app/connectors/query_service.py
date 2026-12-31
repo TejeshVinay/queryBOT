@@ -80,16 +80,17 @@ def execute_scoped_query(registry: ConnectorRegistry, scope: RequestScope, sessi
                          source_id: UUID, request: QueryRequest, *,
                          allowed_columns: dict[str, set[str]] | None = None,
                          expected_grant_epoch: int, cancelled: Event | None = None,
-                         grouping_population: bool = False, explain: bool = False) -> QueryResult:
+                         grouping_population: bool = False, analytical_population: bool = False,
+                         explain: bool = False) -> QueryResult:
     """Apply persisted policy. An internal caller may further narrow it."""
     settings = registry.settings
     if request.max_rows < 1 or request.max_bytes < 1:
         raise AppError(ErrorCode.INVALID_ARGS, "invalid query limits")
-    row_cap = settings.import_max_rows if grouping_population else settings.result_max_rows
+    row_cap = settings.import_max_rows if grouping_population or analytical_population else settings.result_max_rows
     requested_batch = min(1000, settings.duckdb_chunk_rows, max(1, (64 * 1024 * 1024) // request.max_bytes))
     request = replace(request, max_rows=min(request.max_rows, row_cap),
                       max_bytes=min(request.max_bytes, settings.result_max_bytes),
-                      fetch_rows=max(1, requested_batch) if grouping_population else 1,
+                      fetch_rows=max(1, requested_batch) if grouping_population or analytical_population else 1,
                       deadline=min(request.deadline, time.monotonic() + settings.query_timeout_seconds))
     resolved = registry.resolve(scope, source_id, session, expected_grant_epoch=expected_grant_epoch)
     connector = resolved.connector

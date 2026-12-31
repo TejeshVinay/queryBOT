@@ -96,6 +96,9 @@ def _validate(sql: str, config: OracleConfig, allowed_objects: set[tuple[str, st
         raise ConnectorError(ErrorCode.SQL_POLICY, "query is not read-only")
     tree = statements[0]
     for expression in tree.find_all(exp.Func):
+        # SQLGlot also represents boolean connectives as Func nodes.
+        if isinstance(expression, (exp.And, exp.Or)):
+            continue
         name = expression.name.upper() if isinstance(expression, exp.Anonymous) else expression.sql_name()
         if name not in _SAFE_FUNCTIONS:
             raise ConnectorError(ErrorCode.SQL_POLICY, "function is not permitted")

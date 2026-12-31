@@ -16,6 +16,7 @@ from app.contracts.enums import AuthKind, Role
 from app.contracts.errors import AppError, ErrorCode
 from app.contracts.scope import RequestScope
 from app.db import get_engine
+from app.grouping import DraftRule, ExecutionRange
 
 
 class Cursor:
@@ -81,6 +82,53 @@ def make_connector(environ=None):
     driver = Driver()
     config = OracleConfig("host/service", "reader", "PASSWORD", ("APP", "OTHER"), "APP")
     return OracleConnector(config, driver=driver, environ={"PASSWORD": "secret"} if environ is None else environ), driver
+
+
+def test_grouping_uses_oracle_catalog_and_bound_utc_interval(migrated_settings, seed, tmp_path, monkeypatch):
+    driver = Driver()
+    monkeypatch.setenv("QB_TEST_ORACLE_PASSWORD", "fixture")
+    monkeypatch.setattr("app.connectors.oracle.oracledb.connect", driver.connect)
+    original = Cursor.execute
+
+    def execute(self, sql, binds=None, **options):
+        original(self, sql, binds, **options)
+        if sql.startswith("SELECT owner"):
+            self.rows.extend([("APP", "ALERTS", "ALERT_TIME", "TIMESTAMP(6) WITH TIME ZONE", "Y", 3),
+                              ("APP", "ALERTS", "AMOUNT", "NUMBER", "N", 4)])
+        if sql.startswith("SELECT 'decimal'"):
+            assert 'FROM "APP"."ALERTS" b' in sql and "typeof" not in sql
+            assert 'b."ALERT_TIME" >= TO_TIMESTAMP_TZ(:start' in sql
+            assert 'b."ALERT_TIME" < TO_TIMESTAMP_TZ(:end' in sql
+            assert 'b."AMOUNT" >= :eq0' in sql
+            assert binds == {"start": "2026-11-02 00:00:00 +00:00", "end": "2026-11-05 00:00:00 +00:00", "eq0": 100}
+            self.description = [("ID_TYPE", "VARCHAR2"), ("ID", "NUMBER"), ("REGION_TYPE", "VARCHAR2"),
+                                ("REGION", "VARCHAR2"), ("ELIGIBLE_ROWS", "NUMBER")]
+            self.rows = [("decimal", Decimal(i), "varchar", region, Decimal(3))
+                         for i, region in [(2, "A"), (3, "A"), (4, "B")]]
+
+    monkeypatch.setattr(Cursor, "execute", execute)
+    config = tmp_path / "sources.yaml"
+    config.write_text(yaml.safe_dump({"sources": {"ACTIVE_ALERT": {
+        "kind": "oracle", "fixture_only": True, "query_enabled": True, "dsn": "host/service",
+        "user": "reader", "password_env": "QB_TEST_ORACLE_PASSWORD", "allowed_schemas": ["APP"]}}}), encoding="utf8")
+    settings = migrated_settings.model_copy(update={"source_config_path": str(config)})
+    scope = RequestScope(user_id=seed.alice, workspace_id=seed.workspace_a,
+                         roles=frozenset({Role.OWNER}), auth_kind=AuthKind.FIXTURE)
+    rule = DraftRule(rule_key="DEMO", description="Repeated regional alerts", table="ALERTS", schema_name="APP",
+                     record_id="ID", keys=["REGION"], timestamp_column="ALERT_TIME", minimum_size=2,
+                     null_keys="exclude", eligibility=[{"column": "AMOUNT", "comparison": "gte", "equals": 100}])
+    period = ExecutionRange(start="2026-11-02T00:00:00Z", end="2026-11-05T00:00:00Z")
+    with Session(get_engine(settings)) as session:
+        from app.grouping import _evidence
+        from app.persistence.models import RuleContract
+        contract = RuleContract(id=uuid4(), source_id=seed.source_active, grant_epoch=1, workspace_id=seed.workspace_a)
+        outcome, plan = _evidence(session, ConnectorRegistry(settings), scope, contract, rule, {},
+                                  time.monotonic() + 10, period)
+        assert [m["value"] for m in outcome["groups"][0]["members"]] == ["2", "3"]
+        assert [m["value"] for m in outcome["unmatched_records"]] == ["4"]
+        assert plan["eligible_count_sql"] == 3
+        assert all(connection.closed for connection in driver.connections)
+        assert any(call[0] == "SET TRANSACTION READ ONLY" for call in driver.connections[-1].calls)
 
 
 def test_oracle_query_uses_readonly_transaction_binds_and_closes():

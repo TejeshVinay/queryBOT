@@ -1,0 +1,83 @@
+{
+  "orders": {
+    "query": 0,
+    "columns": [
+      0
+    ]
+  },
+  "revenue": {
+    "query": 0,
+    "columns": [
+      0,
+      1,
+      2
+    ]
+  },
+  "inventory": {
+    "query": 0,
+    "columns": [
+      1,
+      2
+    ]
+  },
+  "supplier": {
+    "query": 0,
+    "columns": [
+      1,
+      2
+    ]
+  },
+  "shipping": {
+    "query": 2,
+    "columns": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "labels": {
+      "0": {
+        "Australia": 9,
+        "Canada": 6,
+        "Central": 3,
+        "France": 7,
+        "Germany": 8,
+        "Northeast": 2,
+        "Northwest": 1,
+        "Southeast": 5,
+        "Southwest": 4,
+        "United Kingdom": 10
+      },
+      "1": {
+        "Accessories": 4,
+        "Bikes": 1,
+        "Clothing": 3,
+        "Components": 2
+      }
+    }
+  },
+  "margin": {
+    "query": 3,
+    "columns": [
+      3,
+      5,
+      6,
+      2
+    ]
+  },
+  "cohorts": {
+    "query": 3,
+    "columns": [
+      0,
+      4,
+      5
+    ]
+  },
+  "manufacturing": {
+    "query": 1,
+    "columns": [
+      0,
+      2
+    ]
+  }
+}

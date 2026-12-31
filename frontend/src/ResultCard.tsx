@@ -6,6 +6,7 @@ export type Artifact = {
   id: string; source_id: string; sql: string; columns: string[]; rows: unknown[][];
   truncated: boolean; next_offset: number | null; row_count?: number; total_matching_rows?: number | null;
   duration_ms?: number; truncation_reason?: string | null;
+  dataset_manifest?: { format: string; byte_size: number; completeness: string; row_count: number };
 };
 
 const cell = (value: unknown) => value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
@@ -19,6 +20,7 @@ export default function ResultCard({ artifact: a, index, busy, loadMore, downloa
   const [filter, setFilter] = useState("");
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("Copy SQL");
   const [sort, setSort] = useState<{ col: number; dir: number } | null>(null);
   const rows = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -33,13 +35,14 @@ export default function ResultCard({ artifact: a, index, busy, loadMore, downloa
   const title = `Query ${String(index + 1).padStart(2, "0")}`;
   const contents = <>
     <header className="result-head">
-      <div><h3><Table2 size={16} /> {title}</h3><p>{(a.row_count ?? a.rows.length).toLocaleString()} stored rows
+      <div><h3><Table2 size={16} /> {a.dataset_manifest ? `Analytical dataset ${String(index + 1).padStart(2, "0")}` : title}</h3><p>{(a.row_count ?? a.rows.length).toLocaleString()} stored rows
         {a.total_matching_rows != null ? ` / ${a.total_matching_rows.toLocaleString()} matching query rows` : a.truncated ? " / total unknown" : ""}
         {a.duration_ms != null ? ` · ${a.duration_ms.toLocaleString()} ms` : ""}</p></div>
       {expanded ? <button type="button" className="icon-button" aria-label="Close expanded result" onClick={() => setExpanded(false)}><X size={17} /></button>
         : <button type="button" className="icon-button" aria-label="Expand result" onClick={() => setExpanded(true)}><Maximize2 size={16} /></button>}
     </header>
     {a.truncated && <p className="result-notice">Truncated result. Exports contain stored rows only.</p>}
+    {a.dataset_manifest && <p className="result-notice">Parquet snapshot · {(a.dataset_manifest.byte_size / 1024).toFixed(1)} KiB · {a.dataset_manifest.completeness.replaceAll("_", " ")}</p>}
     <div className="view-switch result-switch" aria-label="Result view">
       {["Table", "Chart", "SQL"].map(item => <button type="button" key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}
     </div>
@@ -59,7 +62,12 @@ export default function ResultCard({ artifact: a, index, busy, loadMore, downloa
       </div>
     </>}
     {tab === "Chart" && <div className="result-content">{a.rows.some(row => row.some(value => typeof value === "number")) ? <Suspense fallback={<p>Loading chart…</p>}><ResultChart columns={a.columns} rows={a.rows} /></Suspense> : <p>No numeric values are available to chart.</p>}</div>}
-    {tab === "SQL" && <div className="result-content"><p><Code2 size={16} /> Executed SQL</p><pre>{a.sql}</pre><details><summary>Evidence reference</summary><code>{a.id}</code></details></div>}
+    {tab === "SQL" && <div className="result-content">
+      <button type="button" className="subtle-button" onClick={async () => {
+        try { await navigator.clipboard.writeText(a.sql); setCopyStatus("Copied"); }
+        catch { setCopyStatus("Select SQL to copy"); }
+      }}><Code2 size={16} />{copyStatus}</button>
+      <pre>{a.sql}</pre><details><summary>Evidence reference</summary><code>{a.id}</code></details></div>}
     <footer className="result-actions">
       <button type="button" className="subtle-button" onClick={() => download("csv")}><Download size={14} /> Download CSV</button>
       <button type="button" className="subtle-button" onClick={() => download("xlsx")}>Download Excel</button>

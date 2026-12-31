@@ -97,10 +97,19 @@ async def test_published_terms_are_retrievable_with_provenance_and_invalidated_b
         join_rule = f"/api/grouping-rules/{joined.json()['id']}"
         validation = (await client.post(join_rule + "/validate", headers=alice)).json()["validation"]
         assert (validation["eligible"], validation["grouped"], validation["unmatched"]) == (3, 2, 1)
-        assert (await client.post(join_rule + "/decision", headers=alice,
-                                  json={"approved": True, "reason": "Expected translation"})).status_code == 200
+        policy = await client.put(base + "/grouping-review-policy", headers=alice, json={
+            "expected_version": 0, "reviewers": [str(seed.alice)], "approvers": [str(seed.bob)],
+        })
+        assert policy.status_code == 200, policy.text
+        submitted = await client.post(join_rule + "/submit", headers=alice,
+                                      json={"reason": "Review the status lookup against the fixture"})
+        assert submitted.status_code == 200, submitted.text
+        approved = await client.post(join_rule + "/decision", headers=bob,
+                                     json={"approved": True, "reason": "Expected translation"})
+        assert approved.status_code == 200, approved.text
         joined_result = (await client.post(join_rule + "/runs", headers=alice)).json()
         assert joined_result["groups"][0]["key"] == [["text", "Reviewed"]]
+        assert [member["value"] for member in joined_result["groups"][0]["members"]] == [1, 2]
         assert joined_result["unmatched_records"][0]["value"] == 3
         changed = await client.put(base + "/column-policy", headers=alice,
                                    json={"grant_epoch": 1, "tables": {"records": ["id"], "statuses": ["code"]}})

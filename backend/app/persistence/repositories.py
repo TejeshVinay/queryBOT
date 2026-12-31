@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.contracts.enums import Role
 from app.persistence.models import (
-    AnalysisArtifact, AnalysisArtifactInput, Conversation, ConversationMessage, Membership, QueryArtifact, Source,
+    AnalysisArtifact, AnalysisArtifactInput, Conversation, ConversationMessage, Membership, MemoryFact, PersonalMemory, QueryArtifact, Source,
     SourceGrant, User, Workspace,
 )
 
@@ -118,10 +119,63 @@ class SourceRepository:
 
     @classmethod
     def dependencies_visible(cls, session: Session, *, workspace_id: uuid.UUID, user_id: uuid.UUID,
-                             source_access: list[dict] | None) -> bool:
+                             source_access: list[dict] | None, allow_superseded: bool = False) -> bool:
         if not source_access:
             return True
-        expected = {(uuid.UUID(entry["source_id"]), entry["grant_epoch"]) for entry in source_access}
+        expected = set()
+        references = []
+        artifacts = []
+        memory_ids = set()
+        note_ids = set()
+        try:
+            for entry in source_access:
+                if entry.get("kind") == "recall_exchange":
+                    references.append(entry)
+                elif entry.get("kind") == "memory_fact":
+                    memory_ids.add(uuid.UUID(entry["fact_id"]))
+                elif entry.get("kind") == "source_note":
+                    note_ids.add(uuid.UUID(entry["note_id"]))
+                elif entry.get("kind") in {"query_evidence", "analysis_evidence"}:
+                    artifact_id = uuid.UUID(entry["artifact_id"])
+                    ttl = entry["ttl_seconds"]
+                    if type(ttl) is not int or ttl < 1:
+                        return False
+                    artifacts.append((entry["kind"], artifact_id, ttl))
+                else:
+                    expected.add((uuid.UUID(entry["source_id"]), entry["grant_epoch"]))
+        except (AttributeError, ValueError, KeyError, TypeError):
+            return False
+        if memory_ids:
+            statement = select(MemoryFact.id).join(Membership,
+                (Membership.workspace_id == MemoryFact.workspace_id) & (Membership.user_id == MemoryFact.user_id))
+            statement = statement.where(MemoryFact.id.in_(memory_ids), MemoryFact.workspace_id == workspace_id,
+                                        MemoryFact.user_id == user_id)
+            if not allow_superseded:
+                statement = statement.where(MemoryFact.active.is_(True))
+            if memory_ids != set(session.scalars(statement)):
+                return False
+        if note_ids:
+            authorized = cls._authorized_query(workspace_id, user_id).where(
+                Source.id == PersonalMemory.source_id, Source.grant_epoch == PersonalMemory.grant_epoch
+            ).correlate(PersonalMemory).exists()
+            if note_ids != set(session.scalars(select(PersonalMemory.id).where(
+                PersonalMemory.id.in_(note_ids), PersonalMemory.workspace_id == workspace_id,
+                PersonalMemory.user_id == user_id, PersonalMemory.deleted_at.is_(None), authorized))):
+                return False
+        if references:
+            from app.agent.recall import references_visible
+            if not references_visible(session, SimpleNamespace(workspace_id=workspace_id, user_id=user_id), references,
+                                      allow_superseded=allow_superseded):
+                return False
+        for kind, artifact_id, ttl in artifacts:
+            if kind == "query_evidence":
+                statement = QueryArtifactRepository._authorized(workspace_id, user_id, ttl).with_only_columns(QueryArtifact.id).where(QueryArtifact.id == artifact_id)
+            else:
+                statement = QueryArtifactRepository.analysis(workspace_id, user_id, ttl).with_only_columns(AnalysisArtifact.id).where(AnalysisArtifact.id == artifact_id)
+            if session.scalar(statement) is None:
+                return False
+        if not expected:
+            return True
         ids = {source_id for source_id, _ in expected}
         statement = cls._authorized_query(workspace_id, user_id).where(Source.id.in_(ids)).with_only_columns(
             Source.id, Source.grant_epoch)
@@ -260,7 +314,9 @@ class ConversationRepository:
     @staticmethod
     def append(session: Session, *, workspace_id: uuid.UUID, user_id: uuid.UUID,
                conversation_id: uuid.UUID, messages: list[tuple[str, str]],
-               assistant_source_access: list[dict] | None = None) -> None:
+               assistant_source_access: list[dict] | None = None,
+               assistant_citations: list[dict] | None = None,
+               memory_command: bool = False) -> list[ConversationMessage]:
         """Serialize appends for this owner until the enclosing transaction commits."""
         if ConversationRepository.get_scoped(session, workspace_id=workspace_id, user_id=user_id,
                                              conversation_id=conversation_id, lock=True) is None:
@@ -268,7 +324,10 @@ class ConversationRepository:
         last = session.scalar(select(func.max(ConversationMessage.sequence)).where(
             ConversationMessage.conversation_id == conversation_id))
         start = 0 if last is None else last + 1
-        session.add_all(ConversationMessage(conversation_id=conversation_id, sequence=start + index,
-                                           role=role, content=content,
-                                           source_access=assistant_source_access if role == "assistant" else None)
-                        for index, (role, content) in enumerate(messages))
+        rows = [ConversationMessage(conversation_id=conversation_id, sequence=start + index,
+                                            role=role, content=content, memory_command=memory_command,
+                                            source_access=assistant_source_access if role == "assistant" else None,
+                                            historical_citations=assistant_citations if role == "assistant" else None)
+                         for index, (role, content) in enumerate(messages)]
+        session.add_all(rows)
+        return rows

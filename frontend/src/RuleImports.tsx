@@ -78,11 +78,15 @@ export default function RuleImports({ api, onInvestigate, onDraft, onDownloadExa
       {selected.rows.map((row, index) => <article key={`${row.sheet}-${row.row}`}>
         <h4>{row.fields.grouping_id}</h4>
         <p>{row.fields.natural_language_grouping_rule}</p>
+        {row.fields.relevant_data_fields && <p>Fields · {row.fields.relevant_data_fields}</p>}
+        {row.fields.expected_grouping_outcome && <p>Expected · {row.fields.expected_grouping_outcome}</p>}
+        {row.fields.quantitative_attribute && <p>{row.fields.quantitative_attribute} {row.fields.comparison} {row.fields.threshold}</p>}
+        {row.fields.membership_points && <p>Membership · {row.fields.membership_points} · Cutoff {row.fields.membership_threshold}</p>}
         <button disabled={busy} onClick={() => onInvestigate(
-          `Investigate rule position ${index + 1} in workbook import ${selected.id}. Identify the business attributes, eligibility and conditions that need verification before this rule can be executed.`
+          `Investigate rule position ${index + 1} in workbook import ${selected.id}. Map the business attributes to the authorized schema and ask for clarification if any conditions are ambiguous. Otherwise propose and preview a grouping rule with its rationale and workbook reference.`
         )}>Investigate rule</button>
         <button disabled={busy} onClick={() => onDraft({ importId: selected.id, position: index + 1,
-          key: row.fields.grouping_id, description: row.fields.natural_language_grouping_rule
+          key: row.fields.grouping_id, description: row.fields.natural_language_grouping_rule, fields: row.fields
         })}>Start rule draft</button>
       </article>)}
       {selected.next_offset != null && <button disabled={busy} onClick={() => load(selected.id, selected.next_offset!)}>

@@ -152,6 +152,9 @@ def get_scope(
     session: Session = Depends(get_session),
     verifier: TokenVerifier = Depends(get_verifier),
 ) -> RequestScope:
+    if (not authorization and request.app.state.settings.local_prototype and request.client
+            and request.client.host in {"127.0.0.1", "::1"}):
+        authorization = "Bearer fixture:fixture:demo"
     token = _bearer_token(authorization)
     try:
         claims = verifier.verify(token)

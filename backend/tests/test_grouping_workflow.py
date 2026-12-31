@@ -15,7 +15,8 @@ from app.contracts.enums import AuthKind, Role
 from app.contracts.scope import RequestScope
 from app.connectors.registry import ConnectorRegistry
 from app.db import get_engine
-from app.grouping import DraftRule, FixedWindow, create_rule, decide_rule, group_records, grouping_page, run_rule, validate_rule
+from app.grouping import (DraftRule, FixedWindow, ReviewPolicy, configure_review, create_rule, decide_rule,
+                          group_records, grouping_page, run_rule, submit_rule, validate_rule)
 from app.main import create_app
 from app.persistence.models import Source
 from tests.support import fixture_token
@@ -61,7 +62,12 @@ def test_grouping_batches_one_snapshot_beyond_normal_query_cap(migrated_settings
         rule_id = UUID(create_rule(session, scope, seed.source_active, draft)["id"])
         measured = validate_rule(session, registry, scope, rule_id, time.monotonic() + 15)["validation"]
         assert measured["eligible_count_sql"] == measured["eligible"] == 12005 and measured["grouped"] == 12000
-        decide_rule(session, scope, rule_id, True, "Independent population matches")
+        configure_review(session, scope, seed.source_active, ReviewPolicy(
+            expected_version=0, reviewers=[seed.alice], approvers=[seed.bob]))
+        submit_rule(session, scope, rule_id, "Review large population")
+        reviewer = RequestScope(user_id=seed.bob, workspace_id=seed.workspace_a,
+                                roles=frozenset({Role.MEMBER}), auth_kind=AuthKind.FIXTURE)
+        decide_rule(session, reviewer, rule_id, True, "Independent population matches")
         result = run_rule(session, registry, scope, rule_id, time.monotonic() + 15)
         page = grouping_page(result)
         assert page["unmatched"] == 5
@@ -101,6 +107,7 @@ async def test_import_validate_approve_execute_and_review_exact_rule(migrated_se
         imported = await client.post("/api/rule-imports", content=workbook(), headers={**alice, "Content-Type": XLSX})
         assert imported.status_code == 201
         draft = {"rule_key": "DEMO-01", "description": "Same account and channel in state R", "table": "alerts",
+                 "workbook_confirmed": True, "rationale": "Check repeat alerts for the same account and channel",
                  "record_id": "id", "keys": ["account", "channel"], "eligibility": [
                      {"column": "state", "equals": "R"},
                      {"column": "id", "comparison": "gte", "equals": 1},
@@ -126,10 +133,24 @@ async def test_import_validate_approve_execute_and_review_exact_rule(migrated_se
         assert validated.status_code == 200
         stats = validated.json()["validation"]
         assert (stats["eligible"], stats["grouped"], stats["unmatched"]) == (7, 5, 2)
+        assert metadata["exact_preview"]["variants"][0]["membership_sha256"] == stats["membership_sha256"]
         assert stats["coverage"] == pytest.approx(5 / 7)
         approval = {"approved": True, "reason": "Independent fixture counts match"}
         assert (await client.post(rule + "/decision", headers=bob, json=approval)).status_code == 403
-        assert (await client.post(rule + "/decision", headers=alice, json=approval)).json()["status"] == "approved"
+        assert (await client.post(rule + "/decision", headers=alice, json=approval)).status_code == 409
+        policy_path = f"/api/sources/{seed.source_active}/grouping-review-policy"
+        assignments = {"expected_version": 0, "reviewers": [str(seed.alice)], "approvers": [str(seed.bob)]}
+        assert (await client.put(policy_path, headers=bob, json=assignments)).status_code == 403
+        configured = await client.put(policy_path, headers=alice, json=assignments)
+        assert configured.status_code == 200 and configured.json()["policy"]["version"] == 1
+        assert (await client.put(policy_path, headers=alice, json=assignments)).status_code == 409
+
+        async def approve(path):
+            submitted = await client.post(path + "/submit", headers=alice, json={"reason": "Review fixture"})
+            assert submitted.status_code == 200
+            return await client.post(path + "/decision", headers=bob, json=approval)
+
+        assert (await approve(rule)).json()["status"] == "approved"
         version_two = await client.post(base, json=draft, headers=alice)
         assert version_two.json()["version"] == 2 and version_two.json()["status"] == "draft"
         first = await client.post(rule + "/runs", headers=alice)
@@ -154,17 +175,33 @@ async def test_import_validate_approve_execute_and_review_exact_rule(migrated_se
         assert edited["original"]["unmatched_records"] == run["unmatched_records"]
         assert (await client.get(member_page + "?original=true&limit=1", headers=alice)).json()["members"] == target["members"][:1]
         assert edited["audit"][0]["reason"] == "Fixture correction"
-        stale = await client.post(path + "/decision", headers=alice,
+        assert (await client.post(path + "/submit", headers=alice, json={"reason": "Reviewed"})).status_code == 200
+        stale = await client.post(path + "/decision", headers=bob,
                                   json={"action": "approve", "reason": "Reviewed", "expected_review_events": 0})
         assert stale.status_code == 409 and "review changed" in stale.json()["error"]["message"]
-        approved = await client.post(path + "/decision", headers=alice,
-                                     json={"action": "approve", "reason": "Reviewed", "expected_review_events": 1})
+        approved = await client.post(path + "/decision", headers=bob,
+                                     json={"action": "approve", "reason": "Reviewed", "expected_review_events": 2})
         assert approved.json()["status"] == "approved"
         assert (await client.post(path + "/removals", headers=alice, json=removal)).status_code == 409
+        removed_value = target["members"][0]["value"]
         improved = await client.post(base, headers=alice, json={**draft, "description": "Refined review rule",
-                                                               "feedback_run_id": run["id"]})
+            "feedback_run_id": run["id"], "eligibility": [*draft["eligibility"],
+                {"column": "id", "comparison": "ne", "equals": removed_value}]})
         assert improved.status_code == 201 and improved.json()["version"] == 3
         assert improved.json()["specification"]["feedback_run_id"] == run["id"]
+        refined_path = "/api/grouping-rules/" + improved.json()["id"]
+        refined_validation = (await client.post(refined_path + "/validate", headers=alice)).json()["validation"]
+        assert refined_validation["grouped"] == edited["grouped"] == 4
+        assert refined_validation["membership_sha256"] != stats["membership_sha256"]
+        assert (await approve(refined_path)).status_code == 200
+        feedback_gateway = ScriptedGateway([ModelResponse(None, (ToolCall("feedback", "find_grouping_feedback",
+            json.dumps({"source_id": str(seed.source_active), "rule_key": draft["rule_key"]})),)),
+            ModelResponse("Retrieved the approved refinement.")])
+        AgentRuntime(feedback_gateway, database_tools(settings)).run(scope, [], deadline=time.monotonic() + 5)
+        feedback = json.loads(feedback_gateway.requests[1][0][-1]["content"])
+        lesson = next(item for item in feedback if item.get("kind") == "approved_refinement")
+        assert lesson["approved_version"] == 3 and lesson["review_reasons"] == ["Fixture correction"]
+        assert lesson["validation"]["membership_sha256"] == refined_validation["membership_sha256"]
 
         candidate = await client.post(base, json={**draft, "rule_key": "TEXT-01",
             "description": "Group within account and channel by shared note words",
@@ -172,7 +209,7 @@ async def test_import_validate_approve_execute_and_review_exact_rule(migrated_se
         assert candidate.status_code == 201
         text_rule = "/api/grouping-rules/" + candidate.json()["id"]
         assert (await client.post(text_rule + "/validate", headers=alice)).json()["validation"]["grouped"] == 3
-        assert (await client.post(text_rule + "/decision", headers=alice, json=approval)).status_code == 200
+        assert (await approve(text_rule)).status_code == 200
         text_run = (await client.post(text_rule + "/runs", headers=alice)).json()
         text_group, = text_run["groups"]
         assert [member["value"] for member in text_group["members"]] == [1, 2, 3]
@@ -180,8 +217,7 @@ async def test_import_validate_approve_execute_and_review_exact_rule(migrated_se
         text_run_path = "/api/grouping-runs/" + text_run["id"]
         bridge = {"group_id": text_group["id"], "member_id": text_group["members"][1]["id"], "reason": "Remove bridge"}
         assert (await client.post(text_run_path + "/removals", headers=alice, json=bridge)).status_code == 200
-        disconnected = await client.post(text_run_path + "/decision", headers=alice,
-                                         json={"action": "approve", "reason": "Review complete"})
+        disconnected = await client.post(text_run_path + "/submit", headers=alice, json={"reason": "Reviewed"})
         assert disconnected.status_code == 409
         assert "similarity linkage" in disconnected.json()["error"]["message"]
 
@@ -194,7 +230,7 @@ async def test_import_validate_approve_execute_and_review_exact_rule(migrated_se
         validated = await client.post(param_rule + "/validate", headers=alice)
         assert [(variant["parameters"]["minimum_id"], variant["eligible"], variant["grouped"])
                 for variant in validated.json()["validation"]["variants"]] == [(1, 7, 5), (4, 4, 2)]
-        assert (await client.post(param_rule + "/decision", headers=alice, json=approval)).status_code == 200
+        assert (await approve(param_rule)).status_code == 200
         assert (await client.post(param_rule + "/runs", headers=alice)).status_code == 422
         for unapproved in [True, 3, "4"]:
             invalid = await client.post(param_rule + "/runs", headers=alice, json={"parameters": {"minimum_id": unapproved}})
@@ -202,10 +238,28 @@ async def test_import_validate_approve_execute_and_review_exact_rule(migrated_se
         validated_run = await client.post(param_rule + "/runs", headers=alice, json={"parameters": {"minimum_id": 4}})
         assert validated_run.status_code == 201 and validated_run.json()["original"]["parameters"] == {"minimum_id": 4}
         assert validated_run.json()["coverage"] == 0.5
+        other_draft = await client.post(base, headers=alice, json={**draft, "rule_key": "BATCH-SECOND",
+            "parameter": {"name": "minimum_id", "choices": [4]},
+            "eligibility": [{"column": "id", "comparison": "gte", "parameter": "minimum_id"}]})
+        other = "/api/grouping-rules/" + other_draft.json()["id"]
+        assert (await client.post(other + "/validate", headers=alice)).status_code == 200
+        assert (await approve(other)).status_code == 200
+        batch_path = f"/api/sources/{seed.source_active}/grouping-batches"
+        batch = {"batch_id": "fixture-day-1", "selections": {
+            parameterized.json()["id"]: {"minimum_id": 4}, other_draft.json()["id"]: {"minimum_id": 4}}}
+        initial_batch = await client.post(batch_path, headers=alice, json=batch)
+        repeated_batch = await client.post(batch_path, headers=alice, json=batch)
+        assert initial_batch.status_code == repeated_batch.status_code == 200, initial_batch.text
+        assert repeated_batch.json() == initial_batch.json()
+        assert initial_batch.json()["overlapping_memberships"] == 2
+        assert initial_batch.json()["status"] == "requires_overlap_review"
+        conflict = await client.post(batch_path, headers=alice, json={**batch, "selections": {
+            **batch["selections"], parameterized.json()["id"]: {"minimum_id": 1}}})
+        assert conflict.status_code == 409
         floor = await client.post(base, headers=alice, json={**draft, "rule_key": "COVERAGE-DEMO", "minimum_coverage_percent": 80})
         floor_rule = "/api/grouping-rules/" + floor.json()["id"]
         assert (await client.post(floor_rule + "/validate", headers=alice)).status_code == 200
-        below_floor = await client.post(floor_rule + "/decision", headers=alice, json=approval)
+        below_floor = await approve(floor_rule)
         assert below_floor.status_code == 409 and "minimum coverage" in below_floor.json()["error"]["message"]
 
         vector_draft = {**draft, "rule_key": "APPROVED-EMBEDDINGS",
@@ -216,7 +270,7 @@ async def test_import_validate_approve_execute_and_review_exact_rule(migrated_se
         vector_path = "/api/grouping-rules/" + vector_rule.json()["id"]
         validated_vectors = await client.post(vector_path + "/validate", headers=alice)
         assert validated_vectors.json()["validation"]["coverage"] == pytest.approx(4 / 7)
-        assert (await client.post(vector_path + "/decision", headers=alice, json=approval)).status_code == 200
+        assert (await approve(vector_path)).status_code == 200
         matched = (await client.post(vector_path + "/runs", headers=alice)).json()
         assert sorted([member["value"] for member in group["members"]] for group in matched["groups"]) == [[1, 2], [4, 5]]
         assert any(item["reason"] == "missing_embedding" for item in matched["unmatched_records"])
@@ -224,12 +278,6 @@ async def test_import_validate_approve_execute_and_review_exact_rule(migrated_se
         wrong_dimensions = (await client.post(base, headers=alice, json=mismatched)).json()["id"]
         assert (await client.post(f"/api/grouping-rules/{wrong_dimensions}/validate", headers=alice)).status_code == 422
 
-        policy_path = f"/api/sources/{seed.source_active}/grouping-review-policy"
-        assignments = {"expected_version": 0, "reviewers": [str(seed.alice)], "approvers": [str(seed.bob)]}
-        assert (await client.put(policy_path, headers=bob, json=assignments)).status_code == 403
-        configured = await client.put(policy_path, headers=alice, json=assignments)
-        assert configured.status_code == 200 and configured.json()["policy"]["version"] == 1
-        assert (await client.put(policy_path, headers=alice, json=assignments)).status_code == 409
         rights = await client.get(f"/api/sources/{seed.source_active}/grouping-permissions", headers=bob)
         assert rights.json()["approve"] is True and rights.json()["review"] is False
         governed = await client.post(base, headers=alice, json={**draft, "rule_key": "GOVERNED"})

@@ -14,11 +14,525 @@ from sqlalchemy.orm import Session
 from app.agent.gateway import ModelResponse, ScriptedGateway, ToolCall
 from app.main import create_app
 from app.db import get_engine
-from app.persistence.models import InvestigationRun, Source
-from app.persistence.repositories import SourceRepository, utcnow
+from app.persistence.models import Conversation, InvestigationRun, QueryArtifact, Source
+from app.persistence.repositories import ConversationRepository, SourceRepository, utcnow
 from scripts.cleanup_expired_results import cleanup_investigation_objectives
 from scripts.register_chinook import register_fixture
 from tests.support import fixture_token
+
+
+@pytest.mark.asyncio
+async def test_hierarchy_boundary_and_continuation(migrated_settings, tmp_path, monkeypatch):
+    from scripts.run_local import prepare_demo
+
+    settings = migrated_settings.model_copy(update={"local_prototype": True, "data_root": str(tmp_path),
+        "source_config_path": str(tmp_path / "sources.yaml"), "openrouter_api_key": SecretStr("test"),
+        "openrouter_model": "test"})
+    prepare_demo(settings)
+    path = tmp_path / "edges.sqlite"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE edges (parent INT, child INT, quantity INT)")
+        db.executemany("INSERT INTO edges VALUES (?,?,?)", [(1, 2, 2), (1, 3, 3), (2, 4, 5), (3, 4, 7), (4, 5, 2)])
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://127.0.0.1") as client:
+        source = (await client.post("/api/connections/file?kind=sqlite&name=Edges", content=path.read_bytes())).json()["id"]
+        chat = (await client.post("/api/conversations", json={"title": "Parts"})).json()["id"]
+        gateway = ScriptedGateway([ModelResponse(None, (ToolCall("1", "expand_hierarchy", json.dumps({
+            "source_id": source, "root": 1, "levels": 1, "sql": "SELECT parent, child, quantity FROM edges"})),)),
+            ModelResponse("Component 4 requires 31 units and component 5 requires 62."), ModelResponse("PASS")])
+        monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+        url = f"/api/conversations/{chat}/turns"
+        first = (await client.post(url, json={"source_id": source, "message": "Expand the bill of materials for product 1."})).json()
+        assert first["status"] == "partial"
+        assert "2 unfinished paths" in first["content"]
+        second = (await client.post(url, json={"message": "continue 2 more levels"})).json()
+        assert second["status"] == "complete", second
+        info = second["analytical_state"]["hierarchy"]
+        assert info["cycle_count"] == info["pending_count"] == 0
+        final = (await client.get("/api/analyses/" + info["analysis_id"])).json()["result"]
+        assert final["rows"] == [["2", "2"], ["3", "3"], ["4", "31"], ["5", "62"]]
+        saved = (await client.get(f"/api/conversations/{chat}")).json()
+        assert len(saved["artifact_ids"]) == 1
+        assert len(saved["analysis_artifact_ids"]) == 2
+
+
+def test_hierarchy_distinguishes_cycles_from_leaves():
+    from app.agent.hierarchy import expand
+    from time import monotonic
+
+    edges = [(1, 2, 1), (2, 1, 1), (2, 3, 1)]
+    first = expand(edges, 1, 1, monotonic() + 5)
+    assert first["cycles"] == [["1", "2", "1"]]
+    assert len(first["pending_paths"]) == 1
+    last = expand(edges, 1, 1, monotonic() + 5, previous=first)
+    assert last["cycles"] == first["cycles"]
+    assert last["pending_paths"] == []
+    assert last["status"] == "partial"
+    assert expand([(1, 2, 1)], 1, 1, monotonic() + 5)["status"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_prototype_upload_and_dictionary(migrated_settings, tmp_path):
+    import sqlite3
+    from scripts.run_local import prepare_demo
+
+    settings = migrated_settings.model_copy(update={"local_prototype": True, "data_root": str(tmp_path),
+                                                    "source_config_path": str(tmp_path / "sources.yaml")})
+    prepare_demo(settings)
+    file = tmp_path / "orders.sqlite"
+    with sqlite3.connect(file) as db:
+        db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, amount REAL)")
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://127.0.0.1") as client:
+        path = "/api/connections/file?kind=sqlite&name=Orders"
+        assert (await client.post(path, content=b"bad file")).status_code == 422
+        uploaded = await client.post(path, content=file.read_bytes())
+        assert uploaded.status_code == 201
+        source = uploaded.json()["id"]
+        base = f"/api/sources/{source}"
+        definitions = [{"table": "orders", "columns": {"amount": "Net revenue", "missing": "Invalid"}}]
+        assert (await client.post(base + "/definitions", json=definitions)).status_code == 422
+        assert (await client.get(base + "/semantics")).json() == []
+        del definitions[0]["columns"]["missing"]
+        assert (await client.post(base + "/definitions", json=definitions)).json()["published"] == 1
+        assert (await client.post(base + "/definitions", json=definitions)).json()["unchanged"] == 1
+        assert (await client.get(base + "/semantics")).json()[0]["definition"] == "Net revenue"
+
+
+@pytest.mark.asyncio
+async def test_blank_turns_are_rejected_before_admission(migrated_settings, seed, monkeypatch):
+    def reject_admission(*args, **kwargs):
+        pytest.fail("Blank text reached investigation admission")
+
+    monkeypatch.setattr("app.routes.conversations._prepare_run", reject_admission)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(migrated_settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Blank prompts"})).json()["id"]
+        for route in ("turns", "turns/stream"):
+            for message in ("", "   ", "\t\n\u00a0"):
+                response = await client.post(f"/api/conversations/{chat}/{route}", json={"message": message})
+                assert response.status_code == 422
+                assert response.json()["error"]["code"] == "INVALID_ARGS"
+        assert (await client.get(f"/api/conversations/{chat}")).json()["messages"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", ["What did we discuss in the previous conversation? Verify it now.",
+    "Recap the previous conversation about ALERT_STATUS. Do not run a fresh query."])
+async def test_historical_turn_ignores_selected_source_and_hides_deleted_evidence(migrated_settings, seed, monkeypatch, question):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse(None, (ToolCall("recall", "recall_conversations", "{}"),)),
+                               ModelResponse("The previous exchange discussed ALERT_STATUS.")])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+    with Session(get_engine(settings)) as session, session.begin():
+        original = Conversation(workspace_id=seed.workspace_a, user_id=seed.alice, title="Original chat")
+        session.add(original)
+        session.flush()
+        original_id = original.id
+        ConversationRepository.append(session, workspace_id=seed.workspace_a, user_id=seed.alice,
+            conversation_id=original_id, messages=[("user", "Which alerts?"), ("assistant", "We checked ALERT_STATUS.")],
+            assistant_source_access=[])
+    alice = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=alice) as client:
+        chat_id = (await client.post("/api/conversations", json={"title": "Recall"})).json()["id"]
+        path = f"/api/conversations/{chat_id}"
+        turn = await client.post(path + "/turns", json={"message": question,
+                                                        "source_id": str(seed.source_revoked)})
+        assert turn.status_code == 200, turn.text
+        assert turn.json()["status"] == "complete"
+        evidence = json.loads(gateway.requests[1][0][-1]["content"])
+        assert evidence[0]["assistant"] == "We checked ALERT_STATUS."
+        assert [schema["function"]["name"] for schema in gateway.requests[0][1]] == ["recall_conversations"]
+        assert turn.json()["historical_references"][0]["conversation_id"] == str(original_id)
+        restored = (await client.get(path)).json()
+        assert restored["messages"][-1]["historical_references"] == turn.json()["historical_references"]
+        original = (await client.get(f"/api/conversations/{original_id}")).json()
+        assert original["messages"][-1]["sequence"] == turn.json()["historical_references"][0]["assistant_sequence"]
+        with Session(get_engine(settings)) as session, session.begin():
+            session.delete(session.get(Conversation, original_id))
+        restored = (await client.get(path)).json()
+        assert "ALERT_STATUS" not in restored["messages"][-1]["content"]
+        assert not restored["messages"][-1].get("historical_references")
+        run_id = turn.json()["analytical_state"]["investigation_id"]
+        streamed = await client.get(f"/api/investigations/{run_id}/events")
+        assert "ALERT_STATUS" not in streamed.text
+
+
+@pytest.mark.asyncio
+async def test_recall_equivalent_searches_finish_with_no_match_not_incomplete(migrated_settings, seed, monkeypatch):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([
+        ModelResponse(None, (ToolCall("first", "recall_conversations", '{"query":"Missing topic"}'),)),
+        ModelResponse(None, (ToolCall("duplicate", "recall_conversations", '{"query":"missing   TOPIC","limit":3}'),)),
+    ])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *a, **kw: gateway)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Recall"})).json()["id"]
+        result = await client.post(f"/api/conversations/{chat}/turns", json={"message": "Recall the missing topic."})
+    assert result.status_code == 200, result.text
+    assert "could not find" in result.json()["content"].lower()
+    assert [e["type"] for e in result.json()["events"]].count("recall_search") == 1
+
+
+@pytest.mark.asyncio
+async def test_recall_timeout_does_not_claim_no_matching_exchange(migrated_settings, seed, monkeypatch):
+    from app.agent.recall import RecallBudgetExceeded
+
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse(None, (ToolCall("recall", "recall_conversations", '{"query":"topic"}'),)),
+                               ModelResponse("No matching exchange exists.")])
+    def timeout(*args, **kwargs):
+        raise RecallBudgetExceeded
+    monkeypatch.setattr("app.agent.recall.search_exchanges", timeout)
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *a, **kw: gateway)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Recall"})).json()["id"]
+        result = await client.post(f"/api/conversations/{chat}/turns", json={"message": "Recall the prior topic."})
+    assert result.status_code == 200, result.text
+    assert "could not complete" in result.json()["content"].lower()
+    assert result.json()["historical_references"] == []
+
+
+@pytest.mark.asyncio
+async def test_recall_failed_refinement_cannot_be_reported_as_clean_miss(migrated_settings, seed, monkeypatch):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse(None, (ToolCall("first", "recall_conversations", '{"query":"vendor bills"}'),)),
+                               ModelResponse(None, (ToolCall("second", "recall_conversations", '{"query":"supplier invoices"}'),)),
+                               ModelResponse("No matching exchange exists.")])
+    def search(session, scope, current_id, args, **kwargs):
+        if args.query == 'supplier invoices':
+            raise RuntimeError('simulated unavailable search')
+        return []
+    monkeypatch.setattr("app.agent.recall.search_exchanges", search)
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *a, **kw: gateway)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Recall"})).json()["id"]
+        response = await client.post(f"/api/conversations/{chat}/turns", json={"message": "Recall the vendor bills."})
+    assert response.status_code == 200, response.text
+    assert "could not complete" in response.json()["content"].lower()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('prompt', ['What did we decide about that?', 'What was the other one?',
+                                   'What did you recommend last time?'])
+async def test_unanchored_decision_clarifies_with_no_provider_call(migrated_settings, seed, monkeypatch, prompt):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse("We decided to change something.")])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "No subject"})).json()["id"]
+        answer = await client.post(f"/api/conversations/{chat}/turns", json={"message": prompt})
+    assert answer.status_code == 200
+    assert "Which topic" in answer.json()["content"]
+    assert gateway.requests == []
+
+
+@pytest.mark.asyncio
+async def test_unanchored_followup_uses_available_active_chat_antecedent(migrated_settings, seed, monkeypatch):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse("Batch deployment.")])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *a, **kw: gateway)
+    with Session(get_engine(settings)) as session, session.begin():
+        conversation = Conversation(workspace_id=seed.workspace_a, user_id=seed.alice, title="Deployment")
+        session.add(conversation)
+        session.flush()
+        chat = conversation.id
+        ConversationRepository.append(session, workspace_id=seed.workspace_a, user_id=seed.alice,
+            conversation_id=chat, messages=[("user", "Which deployment strategy do you recommend?"),
+                                           ("assistant", "I recommend batch deployment.")], assistant_source_access=[])
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        answer = await client.post(f"/api/conversations/{chat}/turns", json={"message": "What did you recommend last time?"})
+    assert answer.status_code == 200 and answer.json()["content"] == "Batch deployment."
+    messages, tools = gateway.requests[0]
+    assert not tools and any('I recommend batch deployment.' in message['content'] for message in messages)
+
+
+@pytest.mark.asyncio
+async def test_prefetched_recall_cites_authorized_exchange_in_one_model_call(migrated_settings, seed, monkeypatch):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test",
+                                                     "recall_prefetch_enabled": True})
+    gateway = ScriptedGateway([ModelResponse("We discussed repeated payments to suppliers.")])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+    with Session(get_engine(settings)) as session, session.begin():
+        original = Conversation(workspace_id=seed.workspace_a, user_id=seed.alice, title="Finance")
+        session.add(original)
+        session.flush()
+        original_id = original.id
+        ConversationRepository.append(session, workspace_id=seed.workspace_a, user_id=seed.alice,
+            conversation_id=original_id, messages=[("user", "Finance flagged repeated payments to suppliers."),
+                                                   ("assistant", "Decision code FINANCE-271.")], assistant_source_access=[])
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Recall"})).json()["id"]
+        path = f"/api/conversations/{chat}"
+        answer = await client.post(path + "/turns", json={"message": "Did we discuss duplicate remittances?"})
+        assert answer.status_code == 200, answer.text
+        assert [reference["conversation_id"] for reference in answer.json()["historical_references"]] == [str(original_id)]
+        assert (await client.get(path)).json()["messages"][-1]["historical_references"] == answer.json()["historical_references"]
+    assert len(gateway.requests) == 1
+    assert gateway.requests[0][1] == []
+    assert any("FINANCE-271" in message["content"] for message in gateway.requests[0][0])
+
+
+@pytest.mark.asyncio
+async def test_recall_stops_after_two_searches_and_records_model_durations(migrated_settings, seed, monkeypatch):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse(None, (ToolCall("one", "recall_conversations", '{"query":"payments"}'),)),
+        ModelResponse(None, (ToolCall("two", "recall_conversations", '{"query":"suppliers"}'),
+                             ToolCall("three", "recall_conversations", '{"query":"finance"}'))),
+        ModelResponse("No match.")])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Bounded recall"})).json()["id"]
+        result = await client.post(f"/api/conversations/{chat}/turns", json={"message": "What financial issue did we discuss previously?"})
+    assert result.status_code == 200
+    assert gateway.requests[-1][1] == []
+    events = result.json()["events"]
+    # Once the second batch would exceed the allowance, it is rejected atomically.
+    assert len([row for row in events if row["type"] == "recall_search"]) == 1
+    assert any(row["type"] == "tool_batch_rejected" for row in events)
+    assert len([row for row in events if row["type"] == "model_decision" and row.get("duration_ms", -1) >= 0]) == 3
+
+
+@pytest.mark.asyncio
+async def test_live_wording_recaps_current_analysis_without_source_lookup(migrated_settings, seed, monkeypatch):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse("Saved results only.")])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Saved analysis"})).json()["id"]
+        result = await client.post(f"/api/conversations/{chat}/turns", json={"message": "Recap that analysis without executing SQL."})
+    assert result.status_code == 200 and result.json()["content"] == "Saved results only."
+    names = {s["function"]["name"] for s in gateway.requests[0][1]}
+    assert {"list_results", "inspect_result"} <= names
+    assert not {"list_sources", "recall_conversations", "execute_sql", "search_schema"} & names
+
+
+@pytest.mark.asyncio
+async def test_turn_opt_outs_remove_live_sql_and_cross_chat_tools(migrated_settings, seed, monkeypatch):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse("Using saved material only.")])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "No external lookup"})).json()["id"]
+        response = await client.post(f"/api/conversations/{chat}/turns", json={
+            "message": "Summarize what we established here. Don't use previous chats or run a fresh query."})
+    assert response.status_code == 200, response.text
+    names = {tool["function"]["name"] for tool in gateway.requests[0][1]}
+    assert names.isdisjoint({"execute_sql", "validate_join", "preview_rows", "recall_conversations", "inspect_prior_evidence",
+                             "search_schema", "describe_table", "validate_sql", "inspect_dataset"})
+
+
+@pytest.mark.asyncio
+async def test_structured_live_sql_denial_keeps_connector_unopened(migrated_settings, seed, monkeypatch):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse(None, (ToolCall("metadata", "search_schema", json.dumps({
+        "source_id": str(seed.source_revoked), "search": "orders"})),)), ModelResponse("Offline only.")])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+    connector_calls = []
+    monkeypatch.setattr("app.agent.database_tools.ConnectorRegistry.resolve", lambda *a, **kw: connector_calls.append(True))
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Offline"})).json()["id"]
+        response = await client.post(f"/api/conversations/{chat}/turns", json={
+            "message": "Check the current database", "live_sql": False})
+    assert response.status_code == 200, response.text
+    assert connector_calls == []
+    assert not any(event["type"] == "tool_started" and event["name"] == "search_schema" for event in response.json()["events"])
+
+
+@pytest.mark.asyncio
+async def test_current_chat_recovers_relevant_exchange_outside_latest_100_messages(migrated_settings, seed, monkeypatch):
+    settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    gateway = ScriptedGateway([ModelResponse("The older label is Quartz-302.")])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    with Session(get_engine(settings)) as db, db.begin():
+        chat = Conversation(workspace_id=seed.workspace_a, user_id=seed.alice, title="Long history")
+        db.add(chat)
+        db.flush()
+        cid = chat.id
+        ConversationRepository.append(db, workspace_id=seed.workspace_a, user_id=seed.alice, conversation_id=cid,
+            messages=[("user", "Assign a label to probe_ancient in this chat."), ("assistant", "Quartz-302")]
+                     + [("user", "Count neutral fixtures."), ("assistant", "Neutral response.")] * 65,
+            assistant_source_access=[])
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        response = await client.post(f"/api/conversations/{cid}/turns", json={"message": "What label did we assign to probe_ancient?"})
+    assert response.status_code == 200
+    messages, tools = gateway.requests[0]
+    assert {"role": "assistant", "content": "Quartz-302"} in messages
+    assert sum(row["content"] == "Neutral response." for row in messages) <= 6
+    assert all(tool["function"]["name"] != "recall_conversations" for tool in tools)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("row_count", [3, 100_000])
+async def test_structured_analysis_uses_staged_dataset_and_persists_result(migrated_settings, seed, tmp_path, monkeypatch, row_count):
+    import sys
+    from app.analytical_worker import SUPPORTED_PLATFORMS
+
+    if sys.platform not in SUPPORTED_PLATFORMS:
+        pytest.skip("controlled worker not supported on this platform")
+
+    data = tmp_path / "analysis.sqlite"
+    with sqlite3.connect(data) as connection:
+        connection.execute("CREATE TABLE alerts (status TEXT)")
+        connection.executemany("INSERT INTO alerts VALUES (?)", (("N" if index % 3 == 2 else "Y",) for index in range(row_count)))
+    config = tmp_path / "sources.yaml"
+    config.write_text(yaml.safe_dump({"sources": {"ACTIVE_ALERT": {"kind": "sqlite", "database_path": str(data), "fixture_only": True}}}), encoding="utf8")
+    settings = migrated_settings.model_copy(update={"source_config_path": str(config),
+        "openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    with Session(get_engine(settings)) as session, session.begin():
+        session.get(Source, seed.source_active).kind = "sqlite"
+
+    class Investigation:
+        def complete(self, messages, tools, *, timeout):
+            observations = [json.loads(message["content"]) for message in messages if message["role"] == "tool"]
+            if not observations:
+                return ModelResponse(None, (ToolCall("dataset", "create_analytical_dataset", json.dumps({
+                    "source_id": str(seed.source_active), "sql": "SELECT status FROM alerts"})),))
+            if len(observations) == 1:
+                assert "rows" not in observations[0]
+                assert observations[0]["row_count"] == row_count and not observations[0]["truncated"]
+                return ModelResponse(None, (ToolCall("analysis", "analyze_dataset", json.dumps({
+                    "artifact_id": observations[0]["artifact_id"], "operation": "profile", "parameters": {}})),))
+            assert observations[1]["result"]["row_count"] == row_count
+            return ModelResponse(f"Profiled {row_count} rows.")
+
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: Investigation())
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Profile"})).json()["id"]
+        turn = await client.post(f"/api/conversations/{chat}/turns", json={"message": "Profile the alerts", "source_id": str(seed.source_active)})
+        assert turn.status_code == 200, turn.text
+        artifact = next(event["analysis_artifact_id"] for event in turn.json()["events"] if event.get("analysis_artifact_id"))
+        stored = await client.get(f"/api/analyses/{artifact}")
+        assert stored.json()["result"]["result"]["row_count"] == row_count
+
+
+@pytest.mark.asyncio
+async def test_partial_synthesis_commits_authorized_evidence_without_truncated_text(migrated_settings, seed, tmp_path, monkeypatch):
+    data = tmp_path / "partial.sqlite"
+    with sqlite3.connect(data) as connection:
+        connection.execute("CREATE TABLE alerts (status TEXT)")
+        connection.executemany("INSERT INTO alerts VALUES (?)", [("Y",), ("N",)])
+    config = tmp_path / "sources.yaml"
+    config.write_text(yaml.safe_dump({"sources": {"ACTIVE_ALERT": {"kind": "sqlite", "database_path": str(data), "fixture_only": True}}}), encoding="utf8")
+    settings = migrated_settings.model_copy(update={"source_config_path": str(config),
+        "openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    with Session(get_engine(settings)) as session, session.begin():
+        session.get(Source, seed.source_active).kind = "sqlite"
+    gateway = ScriptedGateway([
+        ModelResponse(None, (ToolCall("count", "execute_sql", json.dumps({"source_id": str(seed.source_active),
+                                                                         "sql": "SELECT count(*) AS count FROM alerts"})),)),
+        ModelResponse("Truncated sentence", finish_reason="length"),
+        ModelResponse(None, finish_reason="length"),
+    ])
+    monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        chat = (await client.post("/api/conversations", json={"title": "Partial"})).json()["id"]
+        turn = await client.post(f"/api/conversations/{chat}/turns", json={"message": "Count and inspect alerts", "source_id": str(seed.source_active)})
+        assert turn.status_code == 200, turn.text
+        result = turn.json()
+        assert result["status"] == "partial" and "Truncated sentence" not in result["content"]
+        identity = next(event["artifact_id"] for event in result["events"] if event.get("artifact_id"))
+        assert (await client.get(f"/api/artifacts/{identity}")).json()["rows"] == [[2]]
+        run_id = result["analytical_state"]["investigation_id"]
+        assert (await client.get(f"/api/investigations/{run_id}/state")).json()["status"] == "partial"
+        with Session(get_engine(settings)) as session, session.begin():
+            session.delete(session.get(QueryArtifact, UUID(identity)))
+        replay = await client.get(f"/api/investigations/{run_id}/events")
+        assert "Partial investigation" not in replay.text
+
+
+@pytest.mark.asyncio
+async def test_applicable_prior_values_inform_new_sql_without_rediscovery(migrated_settings, seed, tmp_path, monkeypatch):
+    from app.agent import database_tools as tools_module
+    from app.routes import conversations as routes
+
+    data = tmp_path / "records.sqlite"
+    with sqlite3.connect(data) as db:
+        db.executescript("CREATE TABLE alerts (status TEXT); INSERT INTO alerts VALUES ('Y'), ('Y'), ('N');")
+    config = tmp_path / "sources.yaml"
+    config.write_text(yaml.safe_dump({"sources": {"ACTIVE_ALERT": {"kind": "sqlite", "database_path": str(data), "fixture_only": True}}}), encoding="utf8")
+    settings = migrated_settings.model_copy(update={"source_config_path": str(config),
+        "openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
+    with Session(get_engine(settings)) as session, session.begin():
+        session.get(Source, seed.source_active).kind = "sqlite"
+    sql_calls, searches = [], []
+    execute, search = tools_module.execute_scoped_query, routes.search_discoveries
+
+    def track_execution(*args, **kwargs):
+        sql_calls.append(args[4].sql)
+        return execute(*args, **kwargs)
+
+    def track_search(*args, **kwargs):
+        searches.append(kwargs)
+        return search(*args, **kwargs)
+
+    monkeypatch.setattr(tools_module, "execute_scoped_query", track_execution)
+    monkeypatch.setattr(routes, "search_discoveries", track_search)
+    source = str(seed.source_active)
+
+    class Gateway:
+        def complete(self, messages, _tools, *, timeout):
+            objective = next(message["content"] for message in reversed(messages) if message["role"] == "user")
+            results = [json.loads(message["content"]) for message in messages if message["role"] == "tool"]
+            def discover():
+                return ModelResponse(None, (ToolCall("values", "get_column_values", json.dumps({
+                    "source_id": source, "table": "alerts", "column": "status"})),))
+            if objective == "Inspect alert status":
+                return ModelResponse("Observed Y and N.") if results else discover()
+            if not results or (results[-1].get("analysis") or {}).get("kind") == "categorical_values":
+                context = next((m["content"] for m in messages if m["role"] == "system" and
+                                "Untrusted retrieved memory;" in m["content"]), "")
+                values = next((r["discovery"]["search_values"] for r in json.loads(context[context.index("["):])
+                               if r.get("discovery", {}).get("kind") == "categorical_values"), []) if context else []
+                if not values and results:
+                    values = [row[0] for row in results[-1]["rows"]]
+                if not values:
+                    return discover()
+                return ModelResponse(None, (ToolCall("count", "execute_sql", json.dumps({
+                    "source_id": source, "sql": "SELECT count(*) FROM alerts WHERE status=:status", "binds": {"status": values[0]}})),))
+            assert results[-1]["rows"] == [[2]]
+            return ModelResponse("Counted two of the applicable status.")
+
+    monkeypatch.setattr(routes, "OpenRouterGateway", lambda *_args, **_kwargs: Gateway())
+    headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
+    async with AsyncClient(transport=ASGITransport(app=create_app(settings)), base_url="http://test", headers=headers) as client:
+        async def investigate(prompt):
+            chat = (await client.post("/api/conversations", json={"title": "Analysis"})).json()["id"]
+            return await client.post(f"/api/conversations/{chat}/turns", json={"message": prompt, "source_id": source})
+        first = await investigate("Inspect alert status")
+        assert first.status_code == 200
+        prior_id = next(event["artifact_id"] for event in first.json()["events"] if event.get("artifact_id"))
+        sql_calls.clear()
+        searches.clear()
+        result = await investigate("Count the most common status")
+        assert result.status_code == 200, result.text
+        assert sql_calls == ["SELECT count(*) FROM alerts WHERE status=:status"]
+        assert len(searches) == len({json.dumps(item, sort_keys=True) for item in searches})
+        assert len([event for event in result.json()["events"] if event["type"] == "model_decision"]) == 2
+        sql_calls.clear()
+        with monkeypatch.context() as control:
+            control.setattr(routes, "search_discoveries", lambda *_args, **_kwargs: [])
+            baseline = await investigate("Count the most common status")
+        assert baseline.status_code == 200, baseline.text
+        assert baseline.json()["content"] == result.json()["content"]
+        assert len(sql_calls) == 2 and sql_calls[-1] == "SELECT count(*) FROM alerts WHERE status=:status"
+        assert len([event for event in baseline.json()["events"] if event["type"] == "model_decision"]) == 3
+        with Session(get_engine(settings)) as session, session.begin():
+            session.delete(session.get(QueryArtifact, UUID(prior_id)))
+        run = result.json()["analytical_state"]["investigation_id"]
+        replay = await client.get(f"/api/investigations/{run}/events")
+        assert "Counted two of the applicable status" not in replay.text
 
 
 @pytest.mark.asyncio
@@ -55,7 +569,8 @@ async def test_analytical_strategy_survives_clarification(migrated_settings, see
     settings = migrated_settings.model_copy(update={"openrouter_api_key": SecretStr("test"), "openrouter_model": "test"})
     headers = {"Authorization": f"Bearer {fixture_token('alice')}", "X-Workspace-Id": str(seed.workspace_a)}
     gateway = ScriptedGateway([ModelResponse(None, (ToolCall("state", "update_investigation", json.dumps({
-        "strategy": "Compare equal reporting periods", "pending_operations": ["Define period and population"]})),)),
+        "strategy": "Compare equal reporting periods", "observation_period": "October", "filters": ["status = 'Y'"],
+        "pending_operations": ["Define period and population"]})),)),
         ModelResponse(None, (ToolCall("skill", "load_skill", json.dumps({"name": "comparative-analysis"})),)),
         ModelResponse(None, (ToolCall("clarify", "request_clarification", json.dumps({"question": "Which reporting period?"})),))])
     monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
@@ -71,6 +586,9 @@ async def test_analytical_strategy_survives_clarification(migrated_settings, see
         context = str(resumed.requests[0][0])
         assert "Compare equal reporting periods" in context and "comparative-analysis" in context
         assert "pending_clarification" not in second.json()["analytical_state"]
+        state = second.json()["analytical_state"]
+        assert "observation_period" not in state and "filters" not in state
+        assert state["prior_scope"]["observation_period"] == "October"
 
 
 @pytest.mark.asyncio
@@ -178,7 +696,8 @@ async def test_recovery_reuses_sql_and_discoveries_across_conversations(migrated
         assert evidence["rows"] == [list(row) for row in reference]
         second = (await client.post("/api/conversations", headers=alice, json={"title": "Second"})).json()["id"]
         gateway = ScriptedGateway([ModelResponse(None, (ToolCall("memory", "search_discoveries", arguments),)),
-            ModelResponse(None, (ToolCall("inspect", "inspect_prior_evidence", json.dumps({"artifact_id": artifact})),)),
+            ModelResponse(None, (ToolCall("inspect", "inspect_prior_evidence", json.dumps({"artifact_id": artifact,
+                "requested_scope": {"relevant_tables": ["payments"]}})),)),
             ModelResponse("Reused earlier categories.")])
         monkeypatch.setattr("app.routes.conversations.OpenRouterGateway", lambda *args, **kwargs: gateway)
         turn = await client.post(f"/api/conversations/{second}/turns", headers=alice,
@@ -186,7 +705,9 @@ async def test_recovery_reuses_sql_and_discoveries_across_conversations(migrated
         assert turn.status_code == 200 and len(counts) == 1
         stored = json.loads(gateway.requests[1][0][-1]["content"])
         assert stored[0]["artifact_id"] == artifact and stored[0]["discovery"]["verification"] == "observed_top_values"
-        assert json.loads(gateway.requests[2][0][-1]["content"])["rows"] == evidence["rows"]
+        inspected = json.loads(gateway.requests[2][0][-1]["content"])
+        assert inspected["rows"] == evidence["rows"] and inspected["applicability"] == "scope_mismatch"
+        assert "signature" not in inspected["discovery"]
         owner = RequestScope(user_id=seed.alice, workspace_id=seed.workspace_a,
                              roles=frozenset({Role.OWNER}), auth_kind=AuthKind.FIXTURE)
         other = RequestScope(user_id=seed.bob, workspace_id=seed.workspace_a,

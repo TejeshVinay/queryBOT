@@ -51,10 +51,11 @@ def admit_run(session, scope, conversation_id, settings, request_payload, *, ret
             raise AppError(ErrorCode.CONFLICT, "investigation is no longer eligible for retry")
         expire_run(session, scope, retry_id)
         checkpoint = previous.checkpoint
-        if checkpoint and not SourceRepository.dependencies_visible(
-            session, workspace_id=scope.workspace_id, user_id=scope.user_id, source_access=checkpoint["access"]
-        ):
-            raise AppError(ErrorCode.CONFLICT, "source access changed since the checkpoint")
+        if checkpoint:
+            from app.agent.checkpoint import committed_checkpoint_dependencies
+            if not SourceRepository.dependencies_visible(session, workspace_id=scope.workspace_id, user_id=scope.user_id,
+                    source_access=committed_checkpoint_dependencies(checkpoint)):
+                raise AppError(ErrorCode.CONFLICT, "source access changed since the checkpoint")
         previous.checkpoint = None
         previous.request_payload = None
     workspace_count, user_count = session.execute(select(
@@ -95,7 +96,7 @@ def finish_run(session, run, status, payload):
     run.status = status
     run.finished_at = utcnow()
     run.outcome_code = payload.get("code")
-    if status in {"complete", "cancelled"}:
+    if status in {"complete", "partial", "cancelled"}:
         run.request_payload = None
         run.checkpoint = None
     append_event(session, run, payload)
@@ -135,7 +136,7 @@ def expire_run(session, scope, run_id):
     run = get_run(session, scope, run_id, lock=True)
     if run.deadline <= utcnow():
         finish_run(session, run, "failed", {
-            "type": "error", "code": ErrorCode.SQL_TIMEOUT, "message": "investigation timed out",
+            "type": "error", "code": ErrorCode.INVESTIGATION_TIMEOUT, "message": "investigation timed out",
         })
 
 

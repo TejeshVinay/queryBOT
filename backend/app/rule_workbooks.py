@@ -22,6 +22,16 @@ _FIELDS = {
     "relevant data fields": "relevant_data_fields",
     "natural language grouping rule": "natural_language_grouping_rule",
     "expected grouping outcome": "expected_grouping_outcome",
+    "quantitative attribute": "quantitative_attribute",
+    "comparison": "comparison",
+    "threshold": "threshold",
+    "membership points": "membership_points",
+    "membership threshold": "membership_threshold",
+    "expected grouped alerts": "expected_grouped_alerts",
+    "expected groups": "expected_groups",
+    "expected alert ids": "expected_alert_ids",
+    "expected alert groups": "expected_alert_groups",
+    "business rationale": "business_rationale",
     "minimum confidence level": "minimum_confidence_level",
     "rule status": "rule_status",
     "rule version": "rule_version",
@@ -35,7 +45,10 @@ def example_workbook() -> bytes:
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet("Example rules")
     sheet.append(["Grouping ID", "Grouping Description", "Relevant Data Fields",
-                  "Natural Language Grouping Rule", "Expected Grouping Outcome"])
+                  "Natural Language Grouping Rule", "Expected Grouping Outcome", "Quantitative Attribute",
+                  "Comparison", "Threshold", "Membership Points", "Membership Threshold",
+                  "Expected Grouped Alerts", "Expected Groups", "Expected Alert IDs", "Business Rationale",
+                  "Expected Alert Groups"])
     sheet.append(["EXAMPLE-001", "Illustrative rule for a synthetic alert fixture", "Account, Channel",
                   "For eligible alerts, group records with the same account and channel when at least two records match.",
                   "A candidate group for each matching account and channel"])
@@ -82,13 +95,19 @@ def parse_workbook(content: bytes, settings, *, max_rules: int = 500) -> list[di
             raise AppError(ErrorCode.QUERY_CAP, "too many worksheets")
         rules = []
         seen_ids = set()
+        aliases = dict(_FIELDS)
+        for header, key in settings.workbook_header_aliases.items():
+            name = " ".join(header.lower().split())
+            if not name or key not in _FIELDS.values() or (name in _FIELDS and _FIELDS[name] != key):
+                raise AppError(ErrorCode.INVALID_ARGS, "invalid workbook header mapping")
+            aliases[name] = key
         for sheet in workbook.worksheets:
             # Read-only worksheet dimensions are hints, so enforce limits while iterating as well.
             if sheet.max_column is not None and sheet.max_column > 64:
                 raise AppError(ErrorCode.QUERY_CAP, "too many workbook columns")
             rows = sheet.iter_rows(max_col=64)
             header = next(rows, ())
-            fields = [_FIELDS.get(" ".join(str(cell.value or "").lower().split())) for cell in header]
+            fields = [aliases.get(" ".join(str(cell.value or "").lower().split())) for cell in header]
             identified = [field for field in fields if field is not None]
             if not _REQUIRED.issubset(identified):
                 continue
